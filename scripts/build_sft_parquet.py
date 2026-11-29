@@ -28,6 +28,13 @@ import pandas as pd
 import yaml
 
 _THINK_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
+# An orchestrator turn that copies the action-history format of its own memory prompt
+# ("Action Step N:" ... "- Result: ...") instead of making a tool call invents the tool's
+# result. A think tag or <tool_response> left after matched think blocks are stripped is the
+# same kind of leak. Such trajectories can still grade correct.
+_FABRICATED_ACTION_RE = re.compile(
+    r"^\s*\**\s*Action Step \d+:|^\s*-\s*Result:|<tool_response>|</?think>", re.MULTILINE
+)
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(levelname)s %(message)s",
                     datefmt="%Y-%m-%d %H:%M:%S")
@@ -120,6 +127,19 @@ def _strip_thinking(messages: list) -> list:
         else:
             cleaned.append(m)
     return cleaned
+
+
+def _has_fabricated_action(messages: list) -> bool:
+    """True if an assistant turn, after thinking is stripped, writes its own action step.
+
+    Such a turn copies the "Action Step N: ... - Result: ..." format the orchestrator sees in
+    its memory prompt, so its "result" was never returned by a tool. Training on it teaches
+    the model to invent tool results.
+    """
+    return any(
+        m.get("role") == "assistant" and _FABRICATED_ACTION_RE.search(m.get("content") or "")
+        for m in _strip_thinking(messages)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -588,6 +608,16 @@ def main():
             "answering' failure mode. Default keeps them, matching the native build."
         ),
     )
+    parser.add_argument(
+        "--drop-fabricated-actions", action="store_true",
+        help=(
+            "Drop correct trajectories in which an orchestrator turn writes its own "
+            "'Action Step N: ... - Result: ...' block (or leaves a think tag) instead of "
+            "calling a tool, so the 'result' was invented. Applied before one trajectory "
+            "per question is chosen, so a clean correct pass of the same question can "
+            "still be used. Default keeps them, matching earlier builds."
+        ),
+    )
     args = parser.parse_args()
 
     if args.format == "folded" and args.keep_thinking:
@@ -655,6 +685,15 @@ def main():
                     correct_records.append(record)
 
     logger.info("Total correct trajectories across all files: %d", len(correct_records))
+
+    if args.drop_fabricated_actions:
+        fabricated = [r for r in correct_records if _has_fabricated_action(r["messages"])]
+        correct_records = [r for r in correct_records if not _has_fabricated_action(r["messages"])]
+        logger.info(
+            "Dropped %d correct trajectories with a fabricated action step "
+            "(--drop-fabricated-actions): %s",
+            len(fabricated), dict(Counter(r.get("data_source") for r in fabricated)),
+        )
 
     if not correct_records:
         logger.warning("No correct trajectories found — parquet not written.")

@@ -169,8 +169,9 @@ Continuations use the same sampling settings as collection, with seeds of their 
   has to confirm each row's `[system, user]` equals what `AgenticOrchestrator` builds under
   the seed prompt.
 - **Order of operations (Claude's call):** build arm C's dataset exactly as the existing
-  pipeline does (50/50 rebalancing, 10% validation split), then append the rescued rows to
-  arm C's training split. Arm C's rows and its train/validation membership are therefore
+  pipeline does (50/50 rebalancing, 10% validation split), plus one filter added during
+  the build that drops runs with a fabricated action step (Section 12.6), then append the
+  rescued rows to arm C's training split. Arm C's rows and its train/validation membership are therefore
   identical in both arms. Rescued rows are not rebalanced and do not go into validation,
   so arm I's search:math mix is no longer exactly 50/50; report the actual mix.
 - **SFT method (Claude's call):** `lora` (rank 64, existing hyperparameters, 2×H100,
@@ -380,7 +381,31 @@ settled during the build or its reviews.
   failed trajectory, not the rescued one, and reports its own no-fix control as the
   chance baseline.
 
-### 12.6 Arm I
+### 12.6 Arm C
+
+- **Fabricated action steps (found when arm C was first built, 2026-11-29):** in 18 of the
+  collection's correct runs (17 hotpotqa, 1 deepmath), an orchestrator turn made no tool
+  call and instead wrote its own `Action Step N: ... - Result: ...` block, copying the
+  format of its memory prompt with an invented result, then answered. The grader only
+  checks the answer, so these count as correct; training on them would teach the model to
+  invent tool results, the opposite of the targeted behaviour. The folded format check
+  caught only the one that left a stray `</think>`.
+- **Rule:** `build_sft_parquet.py --drop-fabricated-actions` drops a correct run if any
+  orchestrator turn, after matched think blocks are stripped, has a line starting
+  `Action Step N:` (bold or not) or `- Result:`, or contains a think tag or
+  `<tool_response>`. Tool results are not checked. The filter runs before one run per
+  question is chosen, so a clean correct pass of the same question is used when one
+  exists. Questions with no clean correct run leave arm C, which makes them neither arm C
+  data nor rescue candidates (candidates are 0-of-3 questions only).
+- **Result:** 1190 of 1208 solved questions remain; the 50/50 balance gives 501 per
+  domain, 902 training and 100 validation runs, 2378 and 261 rows. Both splits pass the
+  format check.
+
+### 12.7 Arm I
+
+- The same fabricated-action rule applies to rescued runs: a rescued run with such a turn
+  is dropped and counted as `dropped_fabricated` in `arm_stats.json`. The arm I build
+  refuses an arm C whose rows still contain one, so both arms always follow one rule.
 
 - One rescued trajectory per question: the first correct `ok` attempt.
 - Its folded rows are kept from the fix on (`rows[1 + p:]`) only if row `1 + p`'s target
@@ -390,7 +415,7 @@ settled during the build or its reviews.
 - Arm C's rows come first and unchanged, and arm C's validation file is copied byte for
   byte. Training shuffles rows, so their order does not matter.
 
-### 12.7 Training and evaluation
+### 12.8 Training and evaluation
 
 - The SFT job takes the data files and run name from the environment, so both arms run
   the same job and settings.
@@ -404,7 +429,7 @@ settled during the build or its reviews.
   newest run by timestamp. The base MuSiQue run predates the `validation_subset_200` split
   name, so McNemar is computed for arm I against arm C only.
 
-### 12.8 Figures report and trial runs
+### 12.9 Figures report and trial runs
 
 - `scripts/report_intervention.py` turns the rescue output into `report.md`,
   `report.json` and figures:

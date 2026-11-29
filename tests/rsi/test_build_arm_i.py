@@ -203,3 +203,29 @@ def test_cli_copies_val_and_writes_stats(tmp_path, monkeypatch):
     assert (out / "arm_i_folded_val.parquet").read_bytes() == (arm_c_dir / M.ARM_C_VAL).read_bytes()
     assert json.loads((out / "arm_stats.json").read_text())["arm_i"]["rescued_rows"] == 2
     assert len(pd.read_parquet(out / "arm_i_folded_train.parquet")) == 3
+
+
+_FAKE_ANSWER = (
+    'Action Step 2:\n  - Tool: web_search\n  - Sub-goal: g\n  - Command: {"name": "web_search"}'
+    "\n  - Result: invented\n\nANS \\boxed{1}"
+)
+
+
+def test_rescued_trajectory_with_fabricated_step_is_dropped_and_counted():
+    clean = _rescue(qid=1)
+    fake = _rescue(qid=2, messages=_traj([_call("a"), _call("fixed")], answer=_FAKE_ANSWER))
+    arm_i, stats = M.build_arm_i(_arm_c(), [clean, fake], {}, SUFFIX)
+    assert stats["arm_i"]["dropped_fabricated"] == 1
+    assert stats["arm_i"]["rescued_questions"] == 1
+    assert "Q2" not in set(arm_i["question"])
+
+
+def test_arm_c_built_without_the_fabrication_filter_is_refused():
+    arm_c = _arm_c()
+    arm_c.at[0, "messages"] = [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "U"},
+        {"role": "assistant", "content": _FAKE_ANSWER},
+    ]
+    with pytest.raises(ValueError, match="--drop-fabricated-actions"):
+        M.build_arm_i(arm_c, [_rescue(qid=1)], {}, SUFFIX)

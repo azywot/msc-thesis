@@ -51,11 +51,27 @@ python scripts/build_sft_parquet.py data/training/rsi_phase2/collect_8b/collecte
     --output-name arm_c_folded_train.parquet \
     --format folded --collection-config '' \
     --reference-parquet data/training/train/combined_train.parquet \
-    --max-length 16384
+    --max-length 16384 --drop-fabricated-actions
 ```
 
 Output in `data/training/rsi_phase2/arm_c/`: `arm_c_folded_train.parquet` and
 `arm_c_folded_val.parquet`.
+
+`--drop-fabricated-actions` is required. Some correct runs contain an orchestrator turn
+that, instead of calling a tool, writes its own `Action Step N: ... - Result: ...` block
+(the format of its memory prompt) with an invented result, then answers. The grader only
+sees the answer, so these count as correct, but training on them teaches the model to
+invent tool results. The flag drops every correct run with such a turn (or a leftover
+think tag or `<tool_response>`) before one run per question is chosen, so a clean correct
+pass of the same question is used when there is one. The log line
+`Dropped N correct trajectories with a fabricated action step` gives the count; the
+format check only catches the few that leave a think tag, so it is not a substitute.
+Step 6 refuses an arm C built without the flag.
+
+The 2026-11-27 collection: 1208 questions solved at least once; 18 correct runs dropped
+(17 hotpotqa, 1 deepmath), leaving 1190 questions; balanced to 501 math and 501 search,
+split 902 train / 100 validation trajectories, folded to 2378 train / 261 validation
+rows. Both splits pass the format check.
 
 ## 3. Rescue with the 8B reflector (job 005)
 
@@ -169,7 +185,8 @@ python scripts/build_arm_i_parquet.py \
 Output in `data/training/rsi_phase2/arm_i/`: `arm_i_folded_train.parquet` (arm C
 rows first, then the new rows), `arm_i_folded_val.parquet` (a byte copy of arm C's
 validation file) and `arm_stats.json` (rows per arm, rescued questions, rows by
-kind and domain, rows dropped for length). All rescued trajectories go in, including
+kind and domain, rows dropped for length, misaligned trajectories, and
+`dropped_fabricated`: rescued runs dropped by the same fabricated-action rule as arm C). All rescued trajectories go in, including
 ones the no-fix control would also have solved; the control only decides the gate.
 
 ## 7. Format check on both arms

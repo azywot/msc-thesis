@@ -93,7 +93,20 @@ def build_arm_i(
     max_length: Optional[int] = None,
     tokenizer_name: Optional[str] = None,
 ) -> tuple:
-    """Return (arm I dataframe, stats). Arm I is arm C's rows, untouched, then the new rows."""
+    """Return (arm I dataframe, stats). Arm I is arm C's rows, untouched, then the new rows.
+
+    Rescued trajectories with a fabricated action step are dropped and counted, the same rule
+    as arm C's ``--drop-fabricated-actions``. An arm C built without that flag is refused, so
+    both arms always follow the same rule.
+    """
+    unfiltered = sum(
+        bool(sft._FABRICATED_ACTION_RE.search(m[2]["content"])) for m in arm_c_train["messages"]
+    )
+    if unfiltered:
+        raise ValueError(
+            f"{unfiltered} arm C rows have a fabricated action step in their target; rebuild "
+            "arm C with build_sft_parquet.py --drop-fabricated-actions"
+        )
     arm_c_questions = set(arm_c_train["question"])
     # idx is only unique within a category (math and search each use 0..899).
     arm_c_idx = {
@@ -108,12 +121,15 @@ def build_arm_i(
             continue
         first.setdefault(r["question_id"], r)
 
-    new_rows, misaligned, by_kind, by_domain = [], 0, Counter(), Counter()
+    new_rows, misaligned, fabricated, by_kind, by_domain = [], 0, 0, Counter(), Counter()
     for qid, r in first.items():
         info = extra_info.get(qid)
         key = (sft._category(r["data_source"]), _idx(info))
         if r["question"] in arm_c_questions or (key[1] is not None and key in arm_c_idx):
             raise ValueError(f"rescued question {qid} already appears in arm C")
+        if sft._has_fabricated_action(list(r["messages"])):
+            fabricated += 1
+            continue
         folded = rescued_rows(r, planning_suffix)
         if folded is None:
             misaligned += 1
@@ -162,6 +178,7 @@ def build_arm_i(
             "by_kind": dict(by_kind),
             "by_domain": dict(by_domain),
             "misaligned": misaligned,
+            "dropped_fabricated": fabricated,
             "dropped_over_length": dropped,
         },
     }
