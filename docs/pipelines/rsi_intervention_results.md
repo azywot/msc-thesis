@@ -1,0 +1,177 @@
+# Tool-call intervention: results log
+
+A running record of what each step of the tool-call intervention produced, newest
+status first, then one section per step in run order. The method is in the spec,
+`docs/superpowers/specs/2026-11-17-tool-call-intervention-design.md` (Section 12 has the
+decisions made while building it). Commands, output paths and logs are in the runbook,
+`docs/pipelines/rsi_intervention.md`. This file records numbers and what they mean; it
+does not repeat the method.
+
+## Status
+
+Last updated: 2026-12-20.
+
+| Step | State | Where |
+| --- | --- | --- |
+| 1. Collection (job 004) | done 2026-11-27 | `data/training/rsi_phase2/collect_8b/` |
+| 2. Arm C build | done 2026-11-29 | `data/training/rsi_phase2/arm_c/` |
+| 3. Rescue, 8B reflector (job 005) | done 2026-11-30 (job 29836914) | `experiments/results/rsi/phase2/rescue_8b/` |
+| 4. Go/no-go gate, 8B | **fail** (search +9.2, math +1.9 points; needs +10) | `gate.md` in the rescue folder |
+| 3b. Rescue, 32B reflector (job 006) | done 2026-12-01 (job 29896501) | `experiments/results/rsi/phase2/rescue_32b/` |
+| 4b. Go/no-go gate, 32B | **pass** in search (+14.9 points); math +4.3 | `gate.md` in the rescue folder; figures in `report_32b/` |
+| Blind check, 32B (runbook step 5) | not run | |
+| 5. Arm I build, training, evaluation | not started; build from `rescue_32b` | |
+
+## 1. Collection
+
+Job 29734634, 2026-11-27 14:41 to 20:00 (5 h 20 min), exit 0. Qwen3-8B in every role,
+seed prompts, team thinking off, three passes over the 1800 training questions (900 math,
+900 search). Passes 2 and 3 rerun only the questions still unsolved, so the file holds
+3336 records (1800 + 853 + 683). No error records and no empty predictions.
+
+| | Math (900) | Search (900) |
+| --- | --- | --- |
+| Correct on pass 1 | 538 (59.8%) | 409 (45.4%) |
+| Solved in at least one of 3 passes | 690 (76.7%) | 518 (57.6%) |
+| Wrong in all 3 passes (rescue candidates) | 210 | 382 |
+| Pass 1 with no tool call | 748 (83.1%) | 88 (9.8%) |
+| Pass 1 with exactly one `web_search` | n/a | 665 (73.9%) |
+| Pass 1 answered in the planning turn | 1 | 0 |
+
+By source: deepmath 690 of 900 solved, hotpotqa 445 of 765, nq 73 of 135.
+
+**Reading.** The failures look like the Phase 1 ones that motivated the design: math
+mostly answers without calling `code_generator`, search mostly makes one search and
+answers. Almost no run answers in the planning turn, so almost no candidate is skipped
+for that reason.
+
+## 2. Arm C
+
+Built on 2026-11-29 with `build_sft_parquet.py --format folded --max-length 16384
+--drop-fabricated-actions` (runbook step 2).
+
+**Finding: fabricated action steps.** The first build failed the folded format check on
+one row. Looking into it showed a wider problem: in 18 correct runs (17 hotpotqa,
+1 deepmath), an orchestrator turn made no tool call and instead wrote its own
+`Action Step N: ... - Result: ...` block, copying the format of its memory prompt with an
+invented result, and then answered. Example: it "searched" for a singer and wrote a
+made-up biography, then gave the right answer by luck. The grader only checks the answer,
+so these runs count as correct, and the format check caught only the one that left a stray
+`</think>`. Training on them would teach the model to invent tool results. The new
+`--drop-fabricated-actions` flag removes them (spec Section 12.6); the arm I build applies
+the same rule to rescued runs and refuses an arm C built without it.
+
+| | Before the filter | After |
+| --- | --- | --- |
+| Questions solved at least once | 1208 | 1190 |
+| Runs per domain after the 50/50 balance | 518 | 501 |
+| Train / validation runs | 932 / 104 | 902 / 100 |
+| Train / validation rows | 2478 / 271 | 2378 / 261 |
+| Rows with a fabricated step | 17 | 0 |
+
+Both splits pass the format check (longest row 3441 tokens, well under 16384).
+
+**Tool use in arm C.** 81 of the 501 math runs call `code_generator`; 451 of the 501
+search runs call `web_search`. Arm C therefore mostly teaches math without tools, which is
+the behaviour arm I is meant to shift.
+
+## 3. Rescue (8B reflector)
+
+Job 29836914, 2026-11-29 21:36 to 2026-11-30 01:32 (3 h 56 min), exit 0, no errors in the
+log. 592 candidates (210 math, 382 search); none skipped for errors or planning-turn
+answers. Every candidate got attempt 1; the 516 not rescued by it got attempt 2. The
+no-fix control also ran on every candidate in both attempts, so fix and control each had
+two chances per question. The blind check (runbook step 5) was not run.
+
+| | Math (210) | Search (382) |
+| --- | --- | --- |
+| Rescued by the fix, either attempt | 50 (23.8%) | 76 (19.9%) |
+| of which in attempt 1 / attempt 2 | 25 / 25 | 51 / 25 |
+| Solved by the no-fix control, either attempt | 46 (21.9%) | 41 (10.7%) |
+| Solved by both | 22 | 25 |
+| **Net, fix minus control** | **+1.9 points** | **+9.2 points** |
+| Net, 95% Newcombe paired interval | -4.9 to +8.7 | +5.0 to +13.4 |
+| Attempt 1 only: fix / control | 25 / 28 | 51 / 38 |
+| Fixes rejected for leakage | 9 | 59 |
+| Fixes rejected for parse errors | 9 | 22 |
+| Kinds of the rescuing fixes | 40 insert, 10 rewrite | 67 rewrite, 8 insert, 1 follow-up |
+
+**Reading.**
+
+- *Math: no effect.* Most rescues insert a call into a run that made none (40 of 50), but
+  only 29 of the 50 use `code_generator`; the other 21 call `web_search`. A plain retry
+  from the same step solves almost as many questions, and nearly half of the rescued
+  questions are also solved by the control. Adding a tool call written by the 8B reflector
+  does not help the 8B orchestrator more than resampling does.
+- *Search: a real but small effect.* The fix beats the control by 9.2 points, just under
+  the 10-point bar. Almost all rescues rewrite the single search query. Retrying search
+  without a fix gains little from a second try (control 38 to 41), probably because the
+  orchestrator reissues a similar query and gets similar results, while a second
+  reflector attempt adds 25 rescues. So the rewritten queries do something resampling
+  does not.
+- *Leakage is a search problem.* 59 search fixes (about one in six attempts) were
+  rejected for putting a gold answer in the query: the reflector sees the answer and
+  searches for it. These count as failures, which lowers the search rescue rate. Some
+  accepted fixes may still lean on the answer in ways the string check misses; only the
+  blind check can measure that.
+- Only one fix in the whole run added a follow-up second search, although "searched once
+  and answered" is the main search failure.
+
+## 4. Go/no-go gate
+
+**8B reflector: fail.** The gate needs a net of at least 10 points in at least one domain,
+measured over the 0-of-3 questions. Search reached +9.2 and math +1.9, so no domain passed
+(`gate.md` in the rescue folder). The search interval excludes zero but includes 10, so
+the miss is close; intervals and figures are in
+`experiments/results/rsi/phase2/report_8b/report.md`. Following the runbook, arm I is not built from this run;
+the next step is the same rescue with the 32B reflector (job 006).
+
+**32B reflector: pass.** Search reached +14.9 points (95% interval +10.7 to +19.3), so the
+gate passes in search; math reached +4.3 and does not pass (section 3b). Arm I is built
+from `rescue_32b`.
+
+## 3b. Rescue (32B reflector)
+
+Job 29896501, 2026-11-30 20:46 to 2026-12-01 06:15 (9 h 29 min), exit 0. Same 592
+candidates, settings and seeds as the 8B run; only the reflector changed (Qwen3-32B over a
+separate server). The orchestrator and sub-agents are still Qwen3-8B. Every candidate got
+attempt 1; the 490 not rescued by it got attempt 2. The no-fix control ran on every
+candidate in both attempts. The blind check was not run.
+
+| | Math (210) | Search (382) |
+| --- | --- | --- |
+| Rescued by the fix, either attempt | 59 (28.1%) | 94 (24.6%) |
+| of which in attempt 1 / attempt 2 | 40 / 19 | 62 / 32 |
+| Solved by the no-fix control, either attempt | 50 (23.8%) | 37 (9.7%) |
+| Solved by both | 28 | 27 |
+| **Net, fix minus control** | **+4.3 points** | **+14.9 points** |
+| Net, 95% Newcombe paired interval | -2.6 to +11.1 | +10.7 to +19.3 |
+| Attempt 1 only: fix / control | 40 / 28 | 62 / 32 |
+| Fixes rejected for leakage | 8 | 56 |
+| Fixes rejected for parse errors | 6 | 15 |
+| Kinds of the rescuing fixes | 48 insert, 10 rewrite, 1 follow-up | 81 rewrite, 7 insert, 6 follow-up |
+
+The control numbers differ slightly from the 8B run (math 46 to 50, search 41 to 37)
+although the seeds are the same: the control resumes at the step the fix names, and the
+32B reflector names different steps.
+
+**Reading.**
+
+- *Search: the effect clears the bar.* The 32B reflector rescues 18 more search questions
+  than the 8B (94 against 76) with a similar control, and the whole interval lies above
+  10 points. Almost all rescues still rewrite the single search query; follow-up searches
+  rose from 1 to 6 rescues but remain rare.
+- *Math: still no clear effect.* Most rescues insert a call into a run that made none
+  (48 of 59), and 32 of the 59 rescuing fixes use `code_generator` (29 of 50 with the 8B).
+  The control solves almost as many questions and nearly half of the rescued questions
+  are also solved by the control. The interval includes zero.
+- *Leakage is about as frequent as with the 8B* (56 search rejections against 59). The
+  blind check is still needed to tell how much of the search gain leans on the answer.
+- The per-reason leakage tally in `gate.md` used to count a reason twice when the gold
+  answer and an alias normalise to the same string (55 of the 64 leakage rows). Fixed on
+  2026-12-20 and both gates regenerated with `--report-only`; the verdicts and every
+  other number are unchanged.
+
+## 5. Arm I, training and evaluation
+
+Pending.

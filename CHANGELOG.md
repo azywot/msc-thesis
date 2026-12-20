@@ -9,6 +9,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased] — feat/gepa-integration
 
 ### Added
+- **RSI phase 1 prompt search** (`feat/mass-rsi`). MASS-style search over a prompt bundle
+  (orchestrator parts, `web_search` and `code_generator` templates) with Qwen3-8B in every
+  role; the reflector is the same in-process vLLM engine by default, or Qwen3-32B over a
+  separate server as a control. Per round: shown minibatch, K proposals, validation, leakage
+  guard, screen, strict held-out promotion. Resumable, with `--dry-run`, `--report-only` and
+  `--confirm N`. New `src/rsi/`, `scripts/run_prompt_search.py`, `jobs/rsi/`,
+  `experiments/configs/rsi/phase1/`. New config key `prompt_bundle_path` (mutually exclusive
+  with `gepa_prompt_path`; fingerprints of existing configs unchanged). Phase 2 (collection and
+  fine-tuning) followed as the tool-call intervention below. See
+  [`docs/pipelines/rsi.md`](docs/pipelines/rsi.md).
+- **RSI tool-call intervention** (`feat/tool-call-intervention`). For each training question
+  the 8B team fails in all of 3 passes, a reflector (Qwen3-8B, or Qwen3-32B as a control)
+  rewrites, adds or inserts one orchestrator tool call at the first wrong step; the run
+  resumes from that step (`AgenticOrchestrator.resume_batch`) next to a paired no-fix
+  control with the same seed. A go/no-go gate (net rescue of at least 10 points in a domain)
+  decides whether arm I (arm C plus rows from rescued runs) is built and trained against
+  arm C (the model's own correct runs). New `src/rsi/intervention/`,
+  `scripts/run_call_intervention.py`, `build_arm_i_parquet.py`, `compare_arms.py`,
+  `report_intervention.py`, jobs `jobs/rsi/004`-`006`, configs under
+  `experiments/configs/rsi/phase2/` and `qwen3/rsi_inference/`.
+  `build_sft_parquet.py --drop-fabricated-actions` drops correct runs that write their own
+  `Action Step N ... - Result:` block instead of calling a tool. `collect_sft_data.py` now
+  grades with answer aliases, as evaluation does, and records per-pass seeds and the state
+  needed to resume a run. Fixed: a batch mixing domains used the first question's system
+  prompt for every question. See
+  [`docs/pipelines/rsi_intervention.md`](docs/pipelines/rsi_intervention.md).
 - **Text-only GAIA/HLE splits, seeded runs and pass@k** (`feat/text-subsets-pass-at-k`).
   `all_validation_text` (GAIA, 155 questions) drops the 10 validation questions whose
   attachment is an image, which no run could answer with `image_inspector` off.

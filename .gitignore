@@ -104,3 +104,5 @@ archive/
 # any depth; without this negation `git mv docs/x.md docs/archive/` deletes
 # the original and leaves the copy untracked.
 !docs/archive/
+# Reference papers (local only)
+docs/papers/
