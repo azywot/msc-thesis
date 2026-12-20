@@ -129,28 +129,79 @@ training file is the same for both arms.
 
 ## Revision under way: math triage and recovery flags
 
-Math gained little in the rescue with either reflector. A CPU-only triage of the
-collection (`rsi-failure-triage` skill) found two causes outside the reflector:
+Math gained little in the rescue with either reflector (8B +1.9, 32B +4.3 points). The
+revision stays in the 8B family. It has four parts: triage, flags, smoke test, pilot.
 
-- **Code calls that return nothing:** 112 of 431 math `code_generator` calls. Crashes and
-  timeouts put their reason in a field the orchestrator never reads, so it gets an empty
-  result and retries blind. The fixes hit the same problem: 88 of 301 code calls after a
-  fix returned nothing.
-- **Runs with no answer:** 98 math runs end without a `\boxed{}` answer, for example after
-  announcing a computation without making the call (32), or because LaTeX broke the tool
-  call's JSON (13).
+### 1. Triage (done, CPU only)
 
-Two opt-in flags address these: `tools.code_error_feedback` (pass the error or timeout to the
-orchestrator) and `answer_recovery` (repair the tool-call JSON, else one nudge turn). Both
-are off by default, so earlier runs stay comparable.
+How: the `rsi-failure-triage` skill (`.claude/skills/rsi-failure-triage/SKILL.md`) on the
+job 004 math records.
+- `scripts/failure_modes/rsi/triage_code_calls.py` puts every math `code_generator` call in a
+  bucket (empty, "(No output)", error note, ok), extracts its code with the tool's own regex
+  and joins the calls with the rescue outcomes.
+- `scripts/failure_modes/rsi/replay_code_calls.py` re-runs the extracted code on CPU (60 s
+  timeout, memory cap) to see why each empty call failed and which fix would help.
+- About 10 runs per bucket were read by the `trajectory-reader` agent (Haiku), with a manual
+  spot check of its labels.
+
+Findings (details in `rsi_intervention_results.md`, section "Math triage"):
+- **Code calls that return nothing:** 112 of 431 math code calls. The replay matched every
+  one: 91 crashes, 14 timeouts, 7 silent. The tool puts the reason in `ToolResult.error`, which
+  the orchestrator never reads, so it gets `""` and usually repeats the same task (34 of 59).
+  Runs with an empty result score 30.8%, against 42.1% for runs with none. The fixes hit the
+  same wall: 88 of 301 code calls after a fix returned nothing. Passing the error back would
+  inform 105 of the 112; adding a print to silent code would help none.
+- **Runs with no answer:** 98 math runs end without a `\boxed{}` answer: 32 announce a
+  computation and stop, 13 make a tool call whose JSON is broken by LaTeX backslashes, 53
+  end in prose. 50 of the 210 math candidates have at least one such run.
+
+### 2. Two opt-in flags (done, tested)
+
+Both are off by default and drop out of `config_fingerprint` while off, so every earlier run
+and config hash is unchanged.
+
+- `tools.code_error_feedback` (`src/agent_engine/tools/code_generator.py`). On a crash the
+  orchestrator now sees `[Code execution failed]` and the last 8 traceback lines, with the
+  temp file shown as `solution.py`. On a timeout it sees what was printed before the timeout
+  (the code runs unbuffered) plus `[Code execution timed out after N seconds]`. Empty code and
+  syntax errors get a one-line message.
+- `answer_recovery` (`src/agent_engine/core/orchestrator.py`, `utils/parsing.py`). When a turn
+  has neither a parseable tool call nor an answer: first a lenient parse that escapes stray
+  backslashes in the tool-call JSON; failing that, one nudge prompt ("Your last reply made no
+  tool call and gave no final answer...") for the next turn only. At most one nudge per run;
+  the nudge is not saved in the trajectory. Records carry `answer_nudges`,
+  `recovered_tool_calls` and `nudged_reply`, so arm C can report how many runs were nudged.
+- Wired into the experiment runner, the collector (`scripts/collect_sft_data.py`) and the
+  rescue (`scripts/run_call_intervention.py`, both fix and control runs).
+- Tests: `tests/unit/test_code_feedback_and_answer_recovery.py` (29, including pinned
+  fingerprints), `tests/rsi/test_collect_records.py`, `tests/unit/test_rsi_subset_jobs.py`.
+
+### 3. Smoke test (done)
+
+How: job 007 with `SUBSET=20` (first 20 math questions, 3 passes, about 7 min).
+- First run (SLURM 30759184): answer recovery worked (1 nudge, 1 recovered call, both runs
+  correct), but a crashed code call still returned `""`. Cause: the collector builds its own
+  `CodeGeneratorTool` instead of using the tool factory, so it ignored the flag. Fixed, with
+  a test. The rescue uses the factory and was not affected.
+- Rerun (SLURM 30759700): 6 code calls, none empty; the crash returned its traceback and the
+  next call worked. The traceback still showed the absolute repo path (the collector's temp
+  dir is relative, Python prints it absolute); fixed, with a test.
+- Pairing: prompts match job 004 exactly, but 17 of 20 planning turns drift after a shared
+  prefix. vLLM numerics depend on batch composition, so a seed fixes the random stream, not
+  the logits. The pilot is therefore compared with job 004 per question, not per run.
+
+### 4. Math pilot and next steps
 
 | Step | What | Size | Status |
 | --- | --- | --- | --- |
-| a | Smoke test of job 007 | first 20 math questions | done (SLURM 30759184, rerun 30759700): both flags work after a collector fix |
-| b | Math pilot (job 007): stage 1 on math with both flags | 900 questions, about 1500 runs, about 3 h on one H100 | next |
-| c | Compare with job 004 math, question by question | first-try accuracy (59.8%), solved in 3 tries (690), empty code results (112), runs with no answer (98) | after b |
+| a | Smoke test of job 007 | first 20 math questions | done (SLURM 30759184, rerun 30759700) |
+| b | Math pilot (job 007, `collect_qwen3_8b_recovery.yaml`, `--data-sources deepmath`) | 900 questions, about 1500 runs, about 3 h on one H100 | running (SLURM 30759879) |
+| c | Compare with job 004 math per question: McNemar on first-try correctness and on solved in 3 tries; triage script on the new records | baselines: 59.8% first try, 690 solved, 112 empty code results, 98 runs with no answer | after b |
 | d | If math improves: stages 1 to 4 again with the flags | 1800 questions, then the new 0-of-3 set | open |
 | e | Then stages 5 to 8 | as above | open |
+
+A gain of a few points is close to the noise of two independent samples of 900 questions, so
+step c reports the per-question discordant counts, not only the totals.
 
 The flags must stay on in every later stage (collection, rescue and evaluation of both
 arms), so that arm C and arm I differ only by the rescued rows.

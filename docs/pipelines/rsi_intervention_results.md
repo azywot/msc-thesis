@@ -22,7 +22,7 @@ Last updated: 2026-12-20.
 | Blind check, 32B (runbook step 5) | not run | |
 | 5. Arm I build, training, evaluation | not started; build from `rescue_32b` | |
 | Math triage, 8B (code calls, missing answers) | done 2026-12-20; no GPU used | `experiments/results/rsi/triage/2026-12-20_math/` |
-| Math pilot with both fixes (job 007) | ready, not submitted | `data/training/rsi_phase2/collect_8b_math_recovery/` |
+| Math pilot with both fixes (job 007) | submitted (SLURM 30759879) | `data/training/rsi_phase2/collect_8b_math_recovery/` |
 
 ## 1. Collection
 
