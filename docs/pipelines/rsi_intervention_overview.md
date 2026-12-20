@@ -127,6 +127,134 @@ training file is the same for both arms.
 - **Success:** arm I's mean accuracy over the five benchmarks is above arm C's. The behaviour
   shares should move the targeted way for the gain to be trusted.
 
+## Examples
+
+All examples are real runs with the Qwen3-8B orchestrator: the rescue examples come from the
+8B reflector rescue (`experiments/results/rsi/phase2/rescue_8b/rescue.jsonl`), the last three
+from the math smoke test. Tool calls are written as `tool("argument")` for readability; in the
+runs they are JSON inside `<tool_call>` tags. The text after `->` is what the tool returned.
+
+### What a fix can be
+
+In the 8B rescue, the attempts (rows) where the fix solved the question and the control did
+not were:
+
+| Fix type | Search | Math |
+| --- | --- | --- |
+| rewrite (replace an existing call) | 46 | 5 |
+| insert (add a call where the run answered from memory) | 8 | 29 |
+| follow_up (add a call after the last one) | 1 | 0 |
+
+The opposite also happens (control right, fix wrong): 29 search rewrites, 25 math inserts
+and 8 math rewrites. The gate counts the net difference per question, not per row.
+
+### Rewrite, search: a better query (question 51)
+
+**Question:** a song from the 1966 Broadway musical by Cy Coleman, Dorothy Fields and Neil
+Simon, in which Charity reflects on her marvellous luck. **Gold:** "If My Friends Could See Me
+Now".
+
+The failed run searched with every name in the question:
+
+```
+web_search("1966 Broadway musical Cy Coleman Dorothy Fields Neil Simon Bob Fosse
+            Gwen Verdon John McMartin Charity song")
+```
+
+The search sub-agent found *Sweet Charity* and mentioned only its best-known song, so the run
+answered "Big Spender". The reflector kept the sub-goal and rewrote the query (step 0):
+
+```
+web_search("Sweet Charity Charity song reflecting marvellous luck")
+```
+
+The result named "If My Friends Could See Me Now" and the run answered it. The no-fix control
+from the same step answered "I'm a Brass Band".
+
+### Follow-up, search: the missing half (question 797)
+
+**Question:** who is older, Vincent Walker or David Usher? **Gold:** David Usher.
+
+The failed run made one search for both birth dates, found only Vincent Walker's (1977), and
+answered "Uncertain". The reflector added a second call after it (step 1):
+
+```
+web_search("birth date of David Usher")
+```
+
+The result gave 24 April 1966 and the run answered David Usher. The control again answered
+that it could not tell.
+
+### Insert, math: compute instead of guessing (question 159)
+
+**Question:** $\lim_{x\to 3} \frac{xe^x-3e^x-xe^3+3e^3}{\ln^2(x^2+x-11)}$. **Gold:** $e^3/49$.
+
+The failed run did the algebra by hand in its first reply, made no tool call and answered
+$-2e^3$. The reflector inserted a code call before that answer (step 0):
+
+```
+code_generator(task="Factor the expression xe^x - 3e^x - xe^3 + 3e^3")
+  -> -(x - 3)*(-exp(x) + exp(3))
+```
+
+With the factored numerator the orchestrator made a second code call itself (L'Hopital's
+rule), got `exp(3)/49` and answered $e^3/49$. The control answered 2.5625.
+
+### Rewrite, math: a precise task for the code tool (question 710)
+
+**Question:** how many elements of order 10 are in $S_{10}$? **Gold:** 514080.
+
+The failed run reasoned about two cycle types, then sent a vague task to the code tool:
+
+```
+code_generator(task="Calculate the total number of elements of order 10 in S_10 as described.")
+  -> 1440
+```
+
+The code sub-agent does not see the orchestrator's reasoning, so "as described" meant
+nothing to it. The reflector rewrote the call with the cycle types and the formula spelled out:
+
+```
+code_generator(task="Calculate 9! + (10 choose 5)*(5 choose 2)*(4!)*(1)
+                     + (10! / (5*2*2*1*2!)) to get the total number of elements of order 10 in S_10.")
+  -> 514080
+```
+
+The run answered 514080. The control answered 423360.
+
+### The recovery flags in the math smoke test (job 007, `SUBSET=20`)
+
+These come from the revision, not from the rescue: they change what the orchestrator sees in
+every run, before any reflector is involved.
+
+**Error feedback (question 28, pass 1).** The first code call crashed while converting a
+symbolic expression to a float. Before, the orchestrator received `""`. Now it receives:
+
+```
+[Code execution failed]
+Traceback (most recent call last):
+  File "solution.py", line 33, in <module>
+    norm_bp = math.hypot(px - bx, py - by)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File ".../site-packages/sympy/core/expr.py", line 375, in __float__
+    raise TypeError("Cannot convert expression to float")
+TypeError: Cannot convert expression to float
+```
+
+Its next code call asked for a symbolic solution and ran without error (it returned an
+expression, not the angle); the run then answered 150 (gold 150 degrees, correct).
+
+**Nudge (question 15, pass 1).** The orchestrator's reply was just "No." with no tool call and
+no `\boxed{}`, so no answer could be extracted. Before, the run ended with an empty
+prediction. With `answer_recovery` it gets one extra prompt ("Your last reply made no tool
+call and gave no final answer. If you meant to use a tool, make that tool call now. Otherwise
+give your final answer as \boxed{...}.") and replies `\boxed{No}`, which is correct.
+
+**Lenient tool-call parse (question 3, pass 2).** The code call's task contained LaTeX such as
+`\sum` inside the JSON string. `\s` is not a valid JSON escape, so the strict
+parser rejected the whole call and the turn counted as having no tool call. The lenient parse
+escapes such backslashes, the call ran, and the run answered 1/2 (correct).
+
 ## Revision under way: math triage and recovery flags
 
 Math gained little in the rescue with either reflector (8B +1.9, 32B +4.3 points). The
