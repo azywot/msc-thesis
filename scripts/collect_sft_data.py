@@ -180,6 +180,24 @@ def _setup_tools(config, cache_manager, api_keys, model_providers) -> ToolRegist
 # Main
 # ---------------------------------------------------------------------------
 
+def select_rows(df: pd.DataFrame, subset: int = -1, data_sources=None) -> List[Dict[str, Any]]:
+    """Rows to run, each with ``_qid`` = its position in the full parquet.
+
+    The data-source filter runs before ``subset``, so ``subset=N`` takes the first N rows of
+    the chosen sources. Without a filter the ids are 0..N-1, as before the filter existed,
+    and with one they still match a full run question for question.
+    """
+    df = df.reset_index(drop=True)
+    if data_sources:
+        unknown = set(data_sources) - set(df["data_source"].unique())
+        if unknown:
+            raise ValueError(f"Unknown data source(s): {sorted(unknown)}")
+        df = df[df["data_source"].isin(data_sources)]
+    if subset > 0:
+        df = df.iloc[:subset]
+    return [{"_qid": int(i), **r} for i, r in zip(df.index, df.to_dict("records"))]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Collect SFT trajectories from teacher model.")
     parser.add_argument(
@@ -213,6 +231,16 @@ def main():
         default=-1,
         help="Process only the first N rows (-1 = all). Useful for smoke testing.",
     )
+    parser.add_argument(
+        "--data-sources",
+        nargs="+",
+        default=None,
+        metavar="SOURCE",
+        help=(
+            "Keep only these data_source values (e.g. deepmath). Question ids stay the row "
+            "positions in the full parquet, so runs compare question for question."
+        ),
+    )
     args = parser.parse_args()
 
     setup_logging()
@@ -237,9 +265,13 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # ── Load training questions ──────────────────────────────────────────────
-    df = pd.read_parquet(args.parquet)
+    # Attach a stable integer id to each row so we can track solved status
+    # across passes independently of batch indexing.
+    rows = select_rows(pd.read_parquet(args.parquet), args.subset, args.data_sources)
+    df = pd.DataFrame(rows)
+    if args.data_sources:
+        logger.info("Data sources: %s", ", ".join(args.data_sources))
     if args.subset > 0:
-        df = df.iloc[: args.subset]
         logger.info("Subset mode: processing %d rows", len(df))
     logger.info("Loaded %d questions from %s", len(df), args.parquet)
 
@@ -336,9 +368,6 @@ def main():
     # Lightweight per-source counters for the final summary (no full records in memory).
     by_source: Dict[str, Dict[str, int]] = {}
 
-    # Attach a stable integer id to each row so we can track solved status
-    # across passes independently of batch indexing.
-    rows = [{"_qid": i, **r} for i, r in enumerate(df.to_dict("records"))]
 
     # Open the JSONL output file once and stream records as they arrive so that
     # progress is preserved even if the job is cancelled mid-run.

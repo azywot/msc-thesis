@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 import yaml
 
 from agent_engine.core.state import ExecutionState
@@ -189,3 +190,26 @@ def test_make_record_carries_answer_recovery_fields_only_when_set():
     rec = SCRIPT.make_record(row, st, 0, 0, [], "x", True)
     assert rec["answer_nudges"] == 1 and rec["recovered_tool_calls"] == 2
     assert rec["nudged_reply"] == "we now compute"
+
+
+def _df():
+    src = ["deepmath", "hotpotqa", "deepmath", "nq", "deepmath"]
+    return pd.DataFrame({"data_source": src, "question": [f"q{i}" for i in range(5)]})
+
+
+def test_select_rows_without_filter_keeps_old_ids():
+    assert [r["_qid"] for r in SCRIPT.select_rows(_df())] == [0, 1, 2, 3, 4]
+    assert [r["_qid"] for r in SCRIPT.select_rows(_df(), subset=2)] == [0, 1]
+
+
+def test_select_rows_filter_keeps_full_parquet_ids():
+    rows = SCRIPT.select_rows(_df(), data_sources=["deepmath"])
+    assert [r["_qid"] for r in rows] == [0, 2, 4]
+    assert [r["question"] for r in rows] == ["q0", "q2", "q4"]
+    # filter first, then subset: the first two math questions
+    assert [r["_qid"] for r in SCRIPT.select_rows(_df(), 2, ["deepmath"])] == [0, 2]
+
+
+def test_select_rows_rejects_unknown_source():
+    with pytest.raises(ValueError, match="deepmth"):
+        SCRIPT.select_rows(_df(), data_sources=["deepmth"])

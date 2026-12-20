@@ -68,3 +68,31 @@ def test_subset_must_be_a_positive_integer():
                 continue
             raise AssertionError(f"{job} accepted SUBSET={bad}")
         assert _resolve(job, {"SUBSET": "10"})["SUBSET_ARG"] == "--subset 10"
+
+
+def test_math_recovery_pilot_job():
+    job = "007_collect_8b_math_recovery.job"
+    subprocess.run(["bash", "-n", str(JOBS / job)], check=True)
+    got = _resolve(job, {})
+    assert got["COLLECT_DIR"] == "data/training/rsi_phase2/collect_8b_math_recovery"
+    assert got["SUBSET_ARG"] == ""
+    got = _resolve(job, {"SUBSET": "20"})
+    assert got["COLLECT_DIR"] == "data/training/rsi_phase2/collect_8b_math_recovery_subset20"
+    assert got["SUBSET_ARG"] == "--subset 20"
+    text = (JOBS / job).read_text()
+    assert "--config experiments/configs/rsi/phase2/collect_qwen3_8b_recovery.yaml" in text
+    assert "--data-sources deepmath" in text and "--n-samples 3" in text
+    assert '--output-dir "$COLLECT_DIR"' in text and "$SUBSET_ARG" in text
+
+
+def test_math_recovery_pilot_config_matches_job_004_plus_flags():
+    from agent_engine.config.loader import load_experiment_config
+
+    root = JOBS.parents[1] / "experiments/configs/rsi/phase2"
+    base = load_experiment_config(root / "collect_qwen3_8b.yaml").model_dump()
+    pilot = load_experiment_config(root / "collect_qwen3_8b_recovery.yaml").model_dump()
+    assert pilot.pop("answer_recovery") is True and base.pop("answer_recovery") is False
+    assert pilot["tools"].pop("code_error_feedback") is True
+    assert base["tools"].pop("code_error_feedback") is False
+    pilot.pop("name"), base.pop("name")
+    assert pilot == base

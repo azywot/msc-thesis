@@ -22,6 +22,7 @@ Last updated: 2026-12-20.
 | Blind check, 32B (runbook step 5) | not run | |
 | 5. Arm I build, training, evaluation | not started; build from `rescue_32b` | |
 | Math triage, 8B (code calls, missing answers) | done 2026-12-20; no GPU used | `experiments/results/rsi/triage/2026-12-20_math/` |
+| Math pilot with both fixes (job 007) | ready, not submitted | `data/training/rsi_phase2/collect_8b_math_recovery/` |
 
 ## 1. Collection
 
@@ -254,3 +255,10 @@ arms alike. The
 cheapest check is a math-only collection with both flags (900 questions, about half of
 job 004's 5 h 20 min), compared against 690 of 900 solved at least once and 59.8% on
 pass 1, before rebuilding arm C and rescuing again with the 8B reflector.
+
+The pilot is job 007 (`jobs/rsi/007_collect_8b_math_recovery.job`, config
+`collect_qwen3_8b_recovery.yaml`, `collect_sft_data.py --data-sources deepmath`). Its question
+ids are the job 004 ids, and vLLM seeds each request with the config seed, so a pilot run
+should follow its job 004 counterpart until the first failed code call or answerless turn.
+That makes the comparison close to paired; how often the two runs differ before any fix
+acts measures the remaining GPU nondeterminism.
