@@ -326,8 +326,25 @@ How: job 007 with `SUBSET=20` (first 20 math questions, 3 passes, about 7 min).
 | b | Math pilot (job 007, `collect_qwen3_8b_recovery.yaml`, `--data-sources deepmath`) | 900 questions, 1473 runs, 1 h 16 min on one H100 | done (SLURM 30759879) |
 | c | Compare with job 004 math per question: McNemar on first-try correctness and on solved in 3 tries; triage script on the new records | first try 59.8% to 62.2% (net +2.4, p = 0.11); solved 690 to 701 (p = 0.32); empty code results 105 to 0; runs with no answer 98 to 11 | done |
 | d | Math rescue with the flags (job 008, `rescue_qwen3_8b_recovery.yaml`): the 8B reflector on the pilot's 0-of-3 math questions; compare the math gate with job 005's +1.9 | 199 questions, 398 rows, 1 h 34 min on one H100 | done (SLURM 30761279): gate FAIL, math +2.5 (-3.7 to +8.8), job 005 +1.9 |
-| e | If the math gate moves: stages 1 to 4 again with the flags on both domains | 1800 questions, then the new 0-of-3 set | not needed: the math gate did not move |
-| f | Then stages 5 to 8 | as above | open |
+| e | Decision (2026-12-20): build the training data entirely with the fixes on, 8B reflector only. The +10 gate is no longer the criterion; the question is whether the rescued rows are sensible training data, reported with their uplift over the control | | decided |
+
+### 5. Training data with the fixes on
+
+The math half already exists (jobs 007 and 008). Arm C, arm I and the evaluation all use the
+fixes, so the arms still differ only by the rescued rows. Both keep the two system prompts
+(math and general): they are the templates the benchmarks use at evaluation (general for GAIA,
+HLE and MuSiQue, math for AIME; GPQA has its own).
+
+| Step | What | Size | Status |
+| --- | --- | --- | --- |
+| 1 | Search collection with the fixes (job 009, `--data-sources hotpotqa nq`, same ids as job 004) | 900 questions, about 3 h on one H100 | running (SLURM 30763866) |
+| 2 | Uplift from the fixes on search: job 004 search vs job 009, per question | | after 1 |
+| 3 | Arm C from job 007 (math) + job 009 (search), `build_sft_parquet.py` as in stage 2 | about 2400 rows | after 1 |
+| 4 | Search rescue with the fixes (job 010, `rescue_qwen3_8b_recovery.yaml`) | about 380 questions, about 2.5 h on one H100 | after 1 |
+| 5 | Arm I from the new arm C + rescue rows of job 008 and job 010 (`build_arm_i_parquet.py --rescue <math> <search>`) | | after 3 and 4 |
+| 6 | Train both arms (`007_train_sft_folded.job`, experiment names `qwen3-8b-rsi-arm-c-recovery` and `qwen3-8b-rsi-arm-i-recovery`) | | after 5 |
+| 7 | Evaluate both with the fixes on (suites `rsi_arm_c_recovery_inference`, `rsi_arm_i_recovery_inference`; results under `experiments/results/rsi_inference_recovery/`), then `compare_arms.py` | 823 questions per arm | after 6 |
+| 8 | Results section and one-page summary: training data, uplift from the fixes, reflector recovery (rescued minus control), uplift from training | | after 7 |
 
 A gain of a few points is close to the noise of two independent samples of 900 questions, so
 step c reports the per-question discordant counts, not only the totals.

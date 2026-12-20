@@ -14,6 +14,8 @@ Usage:
         --reference-parquet data/training/train/combined_train.parquet \
         --output-dir data/training/rsi_phase2/arm_i \
         --max-length 16384 --tokenizer Qwen/Qwen3-8B
+
+--rescue takes several files, e.g. one math and one search rescue.
 """
 
 import argparse
@@ -185,10 +187,24 @@ def build_arm_i(
     return arm_i, stats
 
 
+def load_rescue_rows(paths) -> list:
+    """Rows of one or more rescue.jsonl files. A question in two files is an error."""
+    rows, owner = [], {}
+    for path in paths:
+        with open(path, encoding="utf-8") as f:
+            part = [json.loads(line) for line in f if line.strip()]
+        for qid in {r["question_id"] for r in part}:
+            if qid in owner:
+                raise ValueError(f"question {qid} is in both {owner[qid]} and {path}")
+            owner[qid] = path
+        rows.extend(part)
+    return rows
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Build arm I from arm C and rescued trajectories.")
     p.add_argument("--arm-c-dir", required=True)
-    p.add_argument("--rescue", required=True)
+    p.add_argument("--rescue", required=True, nargs="+")
     p.add_argument("--reference-parquet", required=True)
     p.add_argument("--output-dir", required=True)
     p.add_argument("--max-length", type=int, default=None)
@@ -199,8 +215,7 @@ def main() -> None:
     arm_c_dir, out = Path(args.arm_c_dir), Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)
     arm_c = pd.read_parquet(arm_c_dir / ARM_C_TRAIN)
-    with open(args.rescue, encoding="utf-8") as f:
-        rows = [json.loads(line) for line in f if line.strip()]
+    rows = load_rescue_rows(args.rescue)
     suffix = (
         args.planning_suffix if args.planning_suffix is not None else sft._default_planning_suffix()
     )

@@ -25,6 +25,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   `collect_sft_data.py --data-sources`); job 008 runs the 8B rescue on its 0-of-3 questions
   (`rescue_qwen3_8b_recovery.yaml`). The collector now passes `code_error_feedback` to its
   code tool, and tracebacks hide the absolute script path.
+- **Fixes-on training track** (`feat/math-code-triage`). Job 009 collects search with both
+  flags, job 010 rescues its 0-of-3 questions; `build_arm_i_parquet.py --rescue` takes several
+  files (a question in two files is an error); evaluation suites `rsi_arm_c_recovery_inference`
+  and `rsi_arm_i_recovery_inference` add both flags to the arm configs.
 - **RSI phase 1 prompt search** (`feat/mass-rsi`). MASS-style search over a prompt bundle
   (orchestrator parts, `web_search` and `code_generator` templates) with Qwen3-8B in every
   role; the reflector is the same in-process vLLM engine by default, or Qwen3-32B over a

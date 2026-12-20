@@ -21,6 +21,8 @@ Run from the repo root:
         Before running, set SFT_ADAPTER_PLACEHOLDER to the actual adapter path.
     python scripts/generate_configs.py --suite rsi_arm_c_inference
     python scripts/generate_configs.py --suite rsi_arm_i_inference
+    python scripts/generate_configs.py --suite rsi_arm_c_recovery_inference
+    python scripts/generate_configs.py --suite rsi_arm_i_recovery_inference
         (tool-call intervention arm C / arm I adapter on a Qwen3-8B orchestrator +
         Qwen3-8B subagents; NO thinking only)
         Before running, set RSI_ARM_C_ADAPTER_PLACEHOLDER / RSI_ARM_I_ADAPTER_PLACEHOLDER
@@ -208,6 +210,15 @@ RSI_ARM_C_ADAPTER_PLACEHOLDER = (
 RSI_ARM_I_ADAPTER_PLACEHOLDER = (
     "/gpfs/home3/xchen1/azywot/msc-thesis/data/adapters/"
     "qwen3-8b-rsi-arm-i/<run-tag>/best_adapter"
+)
+# Arms trained on the fixes-on data (jobs 007-010); evaluated with the same fixes on.
+RSI_ARM_C_RECOVERY_ADAPTER_PLACEHOLDER = (
+    "/gpfs/home3/xchen1/azywot/msc-thesis/data/adapters/"
+    "qwen3-8b-rsi-arm-c-recovery/<run-tag>/best_adapter"
+)
+RSI_ARM_I_RECOVERY_ADAPTER_PLACEHOLDER = (
+    "/gpfs/home3/xchen1/azywot/msc-thesis/data/adapters/"
+    "qwen3-8b-rsi-arm-i-recovery/<run-tag>/best_adapter"
 )
 
 # ── all possible variants ──────────────────────────────────────────────────────
@@ -555,6 +566,46 @@ SUITES = {
         # Replace <run-tag> with the value from the training job log before running inference.
         "lora_adapter_path": RSI_ARM_I_ADAPTER_PLACEHOLDER,
     },
+    "rsi_arm_c_recovery_inference": {
+        "description_tag": "[RSI arm C inference, recovery flags]",
+        "name_prefix":     "RSI_ArmC_recovery_eval",
+        "output_dir_root": "./experiments/results/rsi_inference_recovery/arm_c",
+        "config_subdir":   "qwen3/rsi_inference_recovery/arm_c",
+        "baseline":        False,
+        "variant_type":    "lora_inference",
+        "variants":        VARIANTS_RSI_INFERENCE,
+        "datasets":        ["gaia", "hle", "gpqa", "aime", "musique"],
+        "num_gpus":        2,
+        "wandb_project":   "benchmarks",
+        "split_overrides": {},
+        "adapter_label":   "ArmCRec",
+        "adapter_desc":    "arm C (fixes-on data) adapted",
+        "train_job":       "007_train_sft_folded.job",
+        # tools.code_error_feedback and answer_recovery on, as in the training data.
+        "recovery_flags":  True,
+        # Replace <run-tag> with the value from the training job log before running inference.
+        "lora_adapter_path": RSI_ARM_C_RECOVERY_ADAPTER_PLACEHOLDER,
+    },
+    "rsi_arm_i_recovery_inference": {
+        "description_tag": "[RSI arm I inference, recovery flags]",
+        "name_prefix":     "RSI_ArmI_recovery_eval",
+        "output_dir_root": "./experiments/results/rsi_inference_recovery/arm_i",
+        "config_subdir":   "qwen3/rsi_inference_recovery/arm_i",
+        "baseline":        False,
+        "variant_type":    "lora_inference",
+        "variants":        VARIANTS_RSI_INFERENCE,
+        "datasets":        ["gaia", "hle", "gpqa", "aime", "musique"],
+        "num_gpus":        2,
+        "wandb_project":   "benchmarks",
+        "split_overrides": {},
+        "adapter_label":   "ArmIRec",
+        "adapter_desc":    "arm I (fixes-on data) adapted",
+        "train_job":       "007_train_sft_folded.job",
+        # tools.code_error_feedback and answer_recovery on, as in the training data.
+        "recovery_flags":  True,
+        # Replace <run-tag> with the value from the training job log before running inference.
+        "lora_adapter_path": RSI_ARM_I_RECOVERY_ADAPTER_PLACEHOLDER,
+    },
 }
 
 
@@ -708,6 +759,10 @@ def make_config_lora_inference(
     tools         = ds["tools"]
     return_code   = dataset == "bigcodebench" and bool(tools)
     tools_block   = _tools_block(direct=False, enabled=tools, return_code=return_code)
+    recovery_line = ""
+    if suite.get("recovery_flags", False):
+        tools_block   = tools_block.rstrip("\n") + "\n  code_error_feedback: true"
+        recovery_line = "answer_recovery: true\n"
     models_block  = _model_block_lora_orchestrator(
         orch_key, sub_key, tools, lora_path, adapter_label
     )
@@ -755,7 +810,7 @@ dataset:
 
 seed: 0
 thinking_mode: "{thinking}"
-output_dir: "{output_dir}"
+{recovery_line}output_dir: "{output_dir}"
 use_wandb: true
 wandb_project: "{wandb_project}"
 

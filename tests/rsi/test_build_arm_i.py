@@ -229,3 +229,26 @@ def test_arm_c_built_without_the_fabrication_filter_is_refused():
     ]
     with pytest.raises(ValueError, match="--drop-fabricated-actions"):
         M.build_arm_i(arm_c, [_rescue(qid=1)], {}, SUFFIX)
+
+
+def _write_rescue(path, qids, domain):
+    path.write_text(
+        "".join(json.dumps({"question_id": q, "domain": domain, "status": "ok"}) + "\n" for q in qids)
+    )
+    return path
+
+
+def test_load_rescue_rows_concatenates_files(tmp_path):
+    math = _write_rescue(tmp_path / "math.jsonl", [1, 1, 2], "math")
+    search = _write_rescue(tmp_path / "search.jsonl", [10], "search")
+    rows = M.load_rescue_rows([math, search])
+    assert [(r["question_id"], r["domain"]) for r in rows] == [
+        (1, "math"), (1, "math"), (2, "math"), (10, "search")
+    ]
+
+
+def test_load_rescue_rows_rejects_a_question_in_two_files(tmp_path):
+    a = _write_rescue(tmp_path / "a.jsonl", [1, 2], "math")
+    b = _write_rescue(tmp_path / "b.jsonl", [2], "math")
+    with pytest.raises(ValueError, match="question 2"):
+        M.load_rescue_rows([a, b])
