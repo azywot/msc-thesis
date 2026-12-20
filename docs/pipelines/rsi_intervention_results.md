@@ -23,7 +23,7 @@ Last updated: 2026-12-20.
 | 5. Arm I build, training, evaluation | not started; build from `rescue_32b` | |
 | Math triage, 8B (code calls, missing answers) | done 2026-12-20; no GPU used | `experiments/results/rsi/triage/2026-12-20_math/` |
 | Math pilot with both fixes (job 007) | done (SLURM 30759879): mechanisms fixed, accuracy +2.4 pass 1 (p=0.11) | `data/training/rsi_phase2/collect_8b_math_recovery/` |
-| Math rescue with both fixes (job 008) | ready, not submitted | `experiments/results/rsi/phase2/rescue_8b_math_recovery/` |
+| Math rescue with both fixes (job 008) | done (SLURM 30761279): gate FAIL, math +2.5 (job 005: +1.9) | `experiments/results/rsi/phase2/rescue_8b_math_recovery/` |
 
 ## 1. Collection
 
@@ -311,4 +311,41 @@ Reading:
   runs) from the candidates and from arm C, but they do not create a larger pool of fixable
   math failures. A math rescue on the new candidates is the direct test of whether the gate
   moves; a large change is not expected.
+
+## Math rescue with both fixes (job 008, 2026-12-20)
+
+SLURM 30761279, 1 h 34 min on one H100, no errors. The 8B reflector on the 199 0-of-3 math
+questions of the job 007 pilot, with `rescue_qwen3_8b_recovery.yaml` (job 005's config plus
+both flags, so fix and control runs see the same tools as the collection). Report with
+figures: `experiments/results/rsi/phase2/report_8b_math_recovery/report.md`.
+
+| Math | Job 005 (flags off) | Job 008 (flags on) |
+| --- | --- | --- |
+| 0-of-3 questions | 210 | 199 |
+| Rescued by the fix | 50 (23.8%) | 41 (20.6%) |
+| Solved by the no-fix control | 46 (21.9%) | 36 (18.1%) |
+| Net, 95% Newcombe paired interval | +1.9 (-4.9 to +8.7) | +2.5 (-3.7 to +8.8) |
+| Gate (at least +10) | FAIL | FAIL |
+| Executed fixes (rows) | 377 | 342 |
+| Code-call fixes: continuation correct / control correct | 29 / 31 of 216 | 25 / 18 of 191 |
+| Search-call fixes: continuation correct / control correct | 21 / 18 of 161 | 16 / 13 of 151 |
+| The fix's own code call failed | 53 of 216 (returned `""`) | 31 of 191 (returned the error) |
+| Code calls from the fix on that failed | 83 of 304 (27%) | 56 of 269 (21%) |
+| After a failed code call, the next one ran | 9 of 31 | 11 of 32 |
+| Empty predictions: fix / control rows | 23 / 37 | 5 / 5 |
+
+Reading:
+- The math gate does not move: +2.5 against +1.9, with intervals that overlap almost
+  entirely. With both flags on, the 8B reflector still rescues math only at about the rate
+  of a plain resample.
+- Code-call fixes look slightly better (25 against 18 control rows, where job 005 had 29
+  against 31), but on about 200 rows this is within noise and is not separable from the
+  nudge or the changed question set.
+- After a failed code call the model repairs its code no more often than before (about one
+  time in three), so in the rescue the traceback rarely turns into a working call.
+- The flags do remove the junk endings (empty predictions 23 and 37 down to 5 and 5).
+- Conclusion: empty code results were not what limited the math rescue. The remaining math
+  failures are mostly reasoning errors that one fixed tool call does not repair. The flags
+  are worth keeping on for clean data, but they do not make math a rescue domain; search
+  (which passed with the 32B reflector) remains the domain that carries arm I.
 

@@ -325,8 +325,8 @@ How: job 007 with `SUBSET=20` (first 20 math questions, 3 passes, about 7 min).
 | a | Smoke test of job 007 | first 20 math questions | done (SLURM 30759184, rerun 30759700) |
 | b | Math pilot (job 007, `collect_qwen3_8b_recovery.yaml`, `--data-sources deepmath`) | 900 questions, 1473 runs, 1 h 16 min on one H100 | done (SLURM 30759879) |
 | c | Compare with job 004 math per question: McNemar on first-try correctness and on solved in 3 tries; triage script on the new records | first try 59.8% to 62.2% (net +2.4, p = 0.11); solved 690 to 701 (p = 0.32); empty code results 105 to 0; runs with no answer 98 to 11 | done |
-| d | Math rescue with the flags (job 008, `rescue_qwen3_8b_recovery.yaml`): the 8B reflector on the pilot's 0-of-3 math questions; compare the math gate with job 005's +1.9 | 199 questions, about 400 rows, about 1.5 h on one H100 | ready, not submitted |
-| e | If the math gate moves: stages 1 to 4 again with the flags on both domains | 1800 questions, then the new 0-of-3 set | open |
+| d | Math rescue with the flags (job 008, `rescue_qwen3_8b_recovery.yaml`): the 8B reflector on the pilot's 0-of-3 math questions; compare the math gate with job 005's +1.9 | 199 questions, 398 rows, 1 h 34 min on one H100 | done (SLURM 30761279): gate FAIL, math +2.5 (-3.7 to +8.8), job 005 +1.9 |
+| e | If the math gate moves: stages 1 to 4 again with the flags on both domains | 1800 questions, then the new 0-of-3 set | not needed: the math gate did not move |
 | f | Then stages 5 to 8 | as above | open |
 
 A gain of a few points is close to the noise of two independent samples of 900 questions, so
