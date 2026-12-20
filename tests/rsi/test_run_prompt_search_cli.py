@@ -49,6 +49,9 @@ def tiny_parquet(tmp_path):
 
 def write_config(tmp_path, data_path, output_root, pools):
     cfg = yaml.safe_load((SHIPPED / "search_reflector_qwen3_8b.yaml").read_text())
+    # The shipped config caches under ./cache (gigabytes of real Serper pages); loading and
+    # rewriting that in every test is slow and touches shared data.
+    cfg["cache_dir"] = str(tmp_path / "cache")
     cfg["search"]["data_path"] = str(data_path)
     cfg["search"]["output_root"] = str(output_root)
     cfg["search"]["pools"] = pools

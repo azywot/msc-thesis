@@ -1,7 +1,7 @@
 # RSI phase 1: overview
 
-**Status (2026-11-08):** implemented and tested; first 10-round searches running.
-**Code:** `feat/mass-rsi` ([PR #37](https://github.com/azywot/msc-thesis/pull/37)).
+**Status (2026-11-10):** two 10-round searches done, one confirmed on unused questions; a third edit mode (whole-team edits) implemented, not yet run.
+**Code:** `feat/mass-rsi` ([PR #37](https://github.com/azywot/msc-thesis/pull/37)); team edits on `feat/rsi-team-mode`.
 **More detail:** `docs/pipelines/rsi.md` (how to run it),
 `docs/superpowers/specs/2026-11-04-recursive-self-improvement-design.md` (design).
 
@@ -72,49 +72,55 @@ for confirmation). A run is 10 rounds on one H100, about 5 minutes per round.
 - **The search loop** (`src/rsi/`, entry point `scripts/run_prompt_search.py`):
   resumable round by round, saves every reflector input, proposal and score,
   and writes a markdown report per run.
-- **Jobs:** configs and SLURM jobs for the 8B search, the 32B control and the
-  confirmation run.
+- **Edit modes:** a candidate edits one unit (the reflector's choice, or fixed
+  per candidate slot, with the orchestrator prompt rewritable as a whole), or
+  the whole team at once.
+- **Jobs:** configs and SLURM jobs for the 8B search, the 32B control, the
+  confirmation run and a section ablation of the champion.
 - **Optional:** any benchmark can be run under a searched prompt set
   (`prompt_bundle_path`).
 
-All 1,182 tests pass; the GPU pipeline was checked with 1-round smoke runs.
+All 1,231 tests pass. The two unit-edit modes have run 10 rounds on GPU in both domains.
 
-## 6. Status and first results
+## 6. Results so far
 
-All runs so far use Qwen3-8B in every role, reflector included.
+All runs use Qwen3-8B in every role, reflector included. Held-out: 50
+questions. Confirmation: 200 unused questions.
 
-| Domain | Seed held-out | Rounds done | Champion so far |
-|---|---|---|---|
-| search | 38% | 5 of 10 | 40% (one promotion, +1 question: within noise) |
-| math | 54% | 6 of 10 | seed (no promotion) |
+| Setup | Domain | Seed held-out | Champion held-out | Confirmation, seed vs champion |
+|---|---|---|---|---|
+| Reflector picks one unit | search | 38% | 42% | not run |
+| | math | 54% | 54% (no promotion) | |
+| One unit per candidate slot, orchestrator rewritable as a whole | search | 38% | 46% | 42.0% vs 46.5% (p = 0.19) |
+| | math | 54% | 60% | 62.0% vs 63.5% (p = 0.78) |
 
-All 33 proposals so far edited a sub-agent template (`web_search` in search,
-`code_generator` in math); none edited the orchestrator. 14 of the 33 were
-rejected, all for dropping a required template placeholder.
+- When the reflector picked the unit, all 60 proposals edited a sub-agent
+  template and none the orchestrator.
+- With a fixed unit per slot, both promotions were orchestrator rewrites: in
+  search, rules to search precisely and verify with a second source; in math,
+  rules to compute with code. The champions use tools more (search 1.1 to 1.6
+  calls per question, math 0.3 to 0.9).
+- Neither confirmed gain is significant. The seed's 50-question held-out score
+  was 4 to 8 points off its confirmation score, so 50 questions are too few to
+  decide promotions.
 
 ## 7. Next steps
 
-1. Finish the 10-round runs and confirm any champion on the 200 unused questions.
-2. If the 8B's confirmed champion beats the seed: start Phase 2 (self-RSI plus a
+1. **Team edits** (implemented): each candidate rewrites the orchestrator and
+   both sub-agents together, in plain text, as MASS does. A coordinated change,
+   such as a sub-agent reporting how sure it is and the orchestrator searching
+   again when it is not, becomes one edit. The held-out pool is raised to 150.
+   After the run, an ablation reverts each changed section to see which carried
+   the gain.
+2. If a confirmed champion beats the seed: start Phase 2 (self-RSI plus a
    no-search control that fine-tunes on the model's own correct trajectories).
 3. If not: run the 32B-reflector search. If that also fails, revisit the search
    design before any fine-tuning.
 
 ## 8. Open questions
 
-**Which parts should a candidate change, and how granularly?** The reflector
-edits whichever tool the visible failures point to, and never the orchestrator.
-That limits what it can improve: in math the team uses a tool on only about 1 in
-5 questions, so a `code_generator` edit cannot affect the rest. Options:
-
-- **Free choice of one unit** (current).
-- **A fixed unit per candidate:** of the 3 candidates per round, one edits the
-  orchestrator, one `web_search`, one `code_generator`. Every round then tries an
-  orchestrator edit, and each gain is still traceable to one change.
-- **Several units per candidate:** also reaches the orchestrator, but one bad
-  part rejects the whole candidate and gains can no longer be attributed.
-
-Proposed rule after the 10-round runs: if nothing is promoted and the edits stay
-on sub-agent templates, rerun with a fixed unit per candidate and compare; if
-the edits are spread across units and still nothing improves, go to the 32B
-control instead.
+- **How much should one candidate change?** Tested by the team-edit run. So far
+  the orchestrator was edited only when forced, and only orchestrator edits were
+  promoted.
+- **Is a 150-question held-out pool enough,** or should promotion also require a
+  paired significance test?

@@ -62,7 +62,7 @@ def test_summarize_counts_attempts_kinds_and_rejections():
         _row(cands[2], 1, status="parse_error", reasons=["no step"]),
         _row(cands[2], 2, status="leakage", reasons=["contains answer", "ngram"]),
         _row(cands[3], 1, correct=True, kind="insert"),
-        _row(cands[4], 1, status="leakage", reasons=["contains answer"]),
+        _row(cands[4], 1, status="leakage", reasons=["contains answer", "contains answer"]),
     ]
     s = summarize(cands, rows, {"search": COUNTS["search"]})["search"]
     assert s["rescued"] == 3 and s["control_solved"] == 1

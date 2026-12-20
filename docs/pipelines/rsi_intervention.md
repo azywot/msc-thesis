@@ -10,6 +10,7 @@ adapters (arm C and arm I) and compares them.
 - **Arm I**: arm C plus new rows from rescued trajectories, starting at the fixed call.
 
 Design: `docs/superpowers/specs/2026-11-17-tool-call-intervention-design.md`.
+Results so far, step by step: `docs/pipelines/rsi_intervention_results.md`.
 
 Every job needs `SERPER_API_KEY` or `TAVILY_API_KEY` in `.env`, and
 `mkdir -p out/rsi` before the first `sbatch`. Use the `agent_engine` conda env for

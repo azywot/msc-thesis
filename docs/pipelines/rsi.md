@@ -12,8 +12,10 @@ weights change. The reflector reads trajectories of the current best prompts
 and proposes one edit at a time; an edit is kept only if it passes screening
 and a strict held-out check.
 
-**Phase 2 (trajectory collection under the improved prompts, then fine-tuning)
-is not implemented yet.** There is no code for it in this repository.
+**Phase 2 as first designed (trajectory collection under the improved prompts, then
+fine-tuning) was not built**, because the searched prompts gave no significant gain. Its
+place is taken by the tool-call intervention, which fine-tunes on runs a reflector rescued
+by fixing one tool call: `docs/pipelines/rsi_intervention.md`.
 
 Design: `docs/superpowers/specs/2026-11-04-recursive-self-improvement-design.md`.
 Plan: `docs/superpowers/plans/2026-11-08-rsi-phase1-prompt-search.md`.

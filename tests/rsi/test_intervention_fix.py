@@ -101,6 +101,13 @@ def test_leak_alias_rejected():
     assert fix_leakage_errors(_fix(arg="New York City mayor"), "q?", ["NYC", "New York City"], IDX)
 
 
+def test_leak_gold_and_identical_alias_reported_once():
+    errors = fix_leakage_errors(
+        _fix(arg="Manchester United squad"), "q?", ["Manchester United", "manchester united"], IDX
+    )
+    assert errors == ["fix contains a gold answer: 'manchester united'"]
+
+
 def test_own_question_ngrams_exempt_other_rejected():
     q = "Who wrote the long novel about a white whale hunted at sea?"
     f = _fix(arg="who wrote the long novel about a white whale")

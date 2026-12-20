@@ -222,9 +222,13 @@ def fix_leakage_errors(
     errors = list(index.check(texts, [], exempt_text=question))
     q_toks = _norm_tokens(question)
     text_toks = [_norm_tokens(_LIST_NUMBER.sub("", t)) for t in texts]
+    checked = set()  # the gold answer and an alias often normalise to the same string
     for ans in answers or []:
         norm = normalize_answer(ans) if ans else ""
         ans_toks = norm.split()
+        if norm in checked:
+            continue
+        checked.add(norm)
         if not ans_toks or norm in GENERIC_ANSWERS or _has_seq(q_toks, ans_toks):
             continue
         if any(_has_seq(toks, ans_toks) for toks in text_toks):

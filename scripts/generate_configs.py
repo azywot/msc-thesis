@@ -17,10 +17,14 @@ Run from the repo root:
         (LoRA-adapted Qwen3-8B orchestrator + Qwen3-1.7B subagents; no thinking / orch thinking)
         Before running, set LORA_ADAPTER_PLACEHOLDER to the actual adapter path.
     python scripts/generate_configs.py --suite sft_inference
-    python scripts/generate_configs.py --suite rsi_arm_c_inference
-    python scripts/generate_configs.py --suite rsi_arm_i_inference
         (SFT-adapted Qwen3-8B orchestrator + Qwen3-1.7B subagents; NO thinking only)
         Before running, set SFT_ADAPTER_PLACEHOLDER to the actual adapter path.
+    python scripts/generate_configs.py --suite rsi_arm_c_inference
+    python scripts/generate_configs.py --suite rsi_arm_i_inference
+        (tool-call intervention arm C / arm I adapter on a Qwen3-8B orchestrator +
+        Qwen3-8B subagents; NO thinking only)
+        Before running, set RSI_ARM_C_ADAPTER_PLACEHOLDER / RSI_ARM_I_ADAPTER_PLACEHOLDER
+        to the actual adapter paths.
 
 Config output layout:
     experiments/configs/qwen3/<suite>/<dataset>/<variant>.yaml

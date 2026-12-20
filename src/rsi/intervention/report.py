@@ -35,8 +35,13 @@ def _domain_summary(cands: List[dict], rows: List[dict], skips: dict) -> dict:
     # before the rescue (error records, planning-turn answers) count as not rescued.
     zero_of_n = skips["zero_of_n"]
     domain_rows = [r for r in rows if r["question_id"] in {c["question_id"] for c in cands}]
+    # Each reason once per row: rows written before the leakage guard deduplicated answers
+    # can list a reason twice (gold answer and an identical alias).
     reasons = Counter(
-        reason for r in domain_rows if r.get("status") == "leakage" for reason in r["reasons"]
+        reason
+        for r in domain_rows
+        if r.get("status") == "leakage"
+        for reason in dict.fromkeys(r["reasons"])
     )
     rescue_rate, control_rate = _pct(rescued, zero_of_n), _pct(control, zero_of_n)
     rescue_rate_c, control_rate_c = _pct(rescued, n), _pct(control, n)
