@@ -13,6 +13,8 @@ module load 2025
 module load Miniconda3/25.5.1-1
 module load CUDA/12.8.0
 
+source .venv/bin/activate
+
 # Print info
 echo "Job ID: $SLURM_JOB_ID"
 echo "Node: $SLURM_NODELIST"
