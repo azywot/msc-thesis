@@ -271,6 +271,10 @@ Smoke test (SLURM 30759184, first 20 math questions, 7 min, completed without er
 - `code_error_feedback` did not reach the tool: `collect_sft_data.py` builds its own
   `CodeGeneratorTool` instead of using the tool factory, so a crashed call (qid 28) still
   returned `""`. Fixed in `_setup_tools` with a test; `run_call_intervention.py` uses the
-  factory and was not affected. The smoke test needs a rerun before the full pilot.
+  factory and was not affected.
+- Rerun after the fix (SLURM 30759700, 6 min, no errors): 6 code calls, none empty; the one
+  crash (qid 28) returned its traceback, the next code call ran and the run was correct.
+  Same nudge and recovery as before. The traceback still showed the absolute repo path
+  because the collector's temp dir is relative; `_traceback_tail` now replaces both forms.
 - Solved 18 of 20 (job 004: 15 of 20), pass 1 15 of 20 (job 004: 13). Too few questions to
   read anything into.

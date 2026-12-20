@@ -468,7 +468,10 @@ class CodeGeneratorTool(BaseTool):
     def _traceback_tail(self, stderr: str, temp_file_path: str, lines: int = 8) -> str:
         """Last lines of the traceback, with the temp file path replaced by a fixed name."""
         tail = "\n".join((stderr or "").strip().splitlines()[-lines:]) or "Unknown error"
-        return self._trim_output(tail.replace(temp_file_path, "solution.py"))
+        # Python prints the script path absolute even when it was given a relative one.
+        for path in (os.path.abspath(temp_file_path), temp_file_path):
+            tail = tail.replace(path, "solution.py")
+        return self._trim_output(tail)
 
     def _extract_error(self, stderr: str) -> str:
         """Extract concise error message from stderr."""

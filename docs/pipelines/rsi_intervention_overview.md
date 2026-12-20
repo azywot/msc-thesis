@@ -146,7 +146,7 @@ are off by default, so earlier runs stay comparable.
 
 | Step | What | Size | Status |
 | --- | --- | --- | --- |
-| a | Smoke test of job 007 | first 20 math questions | ran (SLURM 30759184): recovery works, error feedback was not wired in the collector (fixed), rerun needed |
+| a | Smoke test of job 007 | first 20 math questions | done (SLURM 30759184, rerun 30759700): both flags work after a collector fix |
 | b | Math pilot (job 007): stage 1 on math with both flags | 900 questions, about 1500 runs, about 3 h on one H100 | next |
 | c | Compare with job 004 math, question by question | first-try accuracy (59.8%), solved in 3 tries (690), empty code results (112), runs with no answer (98) | after b |
 | d | If math improves: stages 1 to 4 again with the flags | 1800 questions, then the new 0-of-3 set | open |

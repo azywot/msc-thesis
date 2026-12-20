@@ -43,6 +43,15 @@ def test_crash_returns_traceback_tail_when_on(tmp_path):
     assert str(tmp_path) not in res.output  # temp path hidden
 
 
+def test_traceback_hides_path_with_relative_temp_dir(tmp_path, monkeypatch):
+    # The collector passes a relative temp dir; Python prints the script path absolute.
+    monkeypatch.chdir(tmp_path)
+    tool = CodeGeneratorTool(temp_dir="cache/code_temp", error_feedback=True)
+    res = tool.execute_code("def f():\n    return 1 / 0\nf()")
+    assert 'File "solution.py", line 2' in res.output
+    assert str(tmp_path) not in res.output and "code_temp" not in res.output
+
+
 def test_crash_after_printing_keeps_stdout_and_error_when_on(tmp_path):
     res = _tool(tmp_path, True).execute_code("print('partial 42')\nraise ValueError('bad')")
     assert "partial 42" in res.output
