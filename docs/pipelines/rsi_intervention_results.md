@@ -23,6 +23,7 @@ Last updated: 2026-12-20.
 | 5. Arm I build, training, evaluation | not started; build from `rescue_32b` | |
 | Math triage, 8B (code calls, missing answers) | done 2026-12-20; no GPU used | `experiments/results/rsi/triage/2026-12-20_math/` |
 | Math pilot with both fixes (job 007) | done (SLURM 30759879): mechanisms fixed, accuracy +2.4 pass 1 (p=0.11) | `data/training/rsi_phase2/collect_8b_math_recovery/` |
+| Math rescue with both fixes (job 008) | ready, not submitted | `experiments/results/rsi/phase2/rescue_8b_math_recovery/` |
 
 ## 1. Collection
 

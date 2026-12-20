@@ -20,6 +20,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   by the math triage in `docs/pipelines/rsi_intervention_results.md`.
 - **RSI failure triage** (`feat/math-code-triage`). Skill `rsi-failure-triage`, agent
   `trajectory-reader`, and `scripts/failure_modes/rsi/{triage_code_calls,replay_code_calls}.py`.
+- **Math pilot jobs with the recovery flags** (`feat/math-code-triage`). Job 007 collects the
+  900 math questions with both flags (`collect_qwen3_8b_recovery.yaml`,
+  `collect_sft_data.py --data-sources`); job 008 runs the 8B rescue on its 0-of-3 questions
+  (`rescue_qwen3_8b_recovery.yaml`). The collector now passes `code_error_feedback` to its
+  code tool, and tracebacks hide the absolute script path.
 - **RSI phase 1 prompt search** (`feat/mass-rsi`). MASS-style search over a prompt bundle
   (orchestrator parts, `web_search` and `code_generator` templates) with Qwen3-8B in every
   role; the reflector is the same in-process vLLM engine by default, or Qwen3-32B over a

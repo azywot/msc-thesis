@@ -59,6 +59,18 @@ def test_shipped_configs_load():
     assert icfg.reflector.backend == "openai" and icfg.reflector.base_url.endswith(":8001/v1")
 
 
+
+def test_math_recovery_config_is_job_005_plus_flags():
+    base_exp, base_icfg = SCRIPT.load_intervention_config(PHASE2 / "rescue_qwen3_8b.yaml")
+    exp, icfg = SCRIPT.load_intervention_config(PHASE2 / "rescue_qwen3_8b_recovery.yaml")
+    assert icfg == base_icfg
+    base, new = base_exp.model_dump(), exp.model_dump()
+    assert new.pop("answer_recovery") is True and base.pop("answer_recovery") is False
+    assert new["tools"].pop("code_error_feedback") is True
+    assert base["tools"].pop("code_error_feedback") is False
+    new.pop("name"), base.pop("name")
+    assert new == base
+
 def test_messages_token_counter():
     count = SCRIPT.messages_token_counter(lambda text: len(text.split()))
     assert count([{"role": "system", "content": "a b"}, {"role": "user", "content": "c"}]) == 3

@@ -1,4 +1,4 @@
-"""Jobs 004, 005 and 006 take an optional SUBSET that points them at a subset folder."""
+"""Jobs 004 to 008 take an optional SUBSET that points them at a subset folder."""
 
 import re
 import subprocess
@@ -96,3 +96,19 @@ def test_math_recovery_pilot_config_matches_job_004_plus_flags():
     assert base["tools"].pop("code_error_feedback") is False
     pilot.pop("name"), base.pop("name")
     assert pilot == base
+
+
+def test_math_recovery_rescue_job():
+    job = "008_rescue_8b_math_recovery.job"
+    subprocess.run(["bash", "-n", str(JOBS / job)], check=True)
+    got = _resolve(job, {})
+    assert got["COLLECT_DIR"] == "data/training/rsi_phase2/collect_8b_math_recovery"
+    assert got["RESCUE_DIR"] == "experiments/results/rsi/phase2/rescue_8b_math_recovery"
+    got = _resolve(job, {"SUBSET": "20"})
+    assert got["COLLECT_DIR"] == "data/training/rsi_phase2/collect_8b_math_recovery_subset20"
+    assert got["RESCUE_DIR"] == "experiments/results/rsi/phase2/rescue_8b_math_recovery_subset20"
+    assert got["SUBSET_ARG"] == "--subset 20"
+    text = (JOBS / job).read_text()
+    assert "--config experiments/configs/rsi/phase2/rescue_qwen3_8b_recovery.yaml" in text
+    assert '--out-dir "$RESCUE_DIR"' in text and '"$COLLECT_DIR"/collected_*.jsonl' in text
+
