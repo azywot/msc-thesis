@@ -213,3 +213,12 @@ def test_select_rows_filter_keeps_full_parquet_ids():
 def test_select_rows_rejects_unknown_source():
     with pytest.raises(ValueError, match="deepmth"):
         SCRIPT.select_rows(_df(), data_sources=["deepmth"])
+
+
+@pytest.mark.parametrize("flag", [False, True])
+def test_setup_tools_passes_code_error_feedback(tmp_path, flag):
+    tools = SimpleNamespace(enabled_tools=["code_generator"], return_code=False,
+                            code_error_feedback=flag)
+    cfg = SimpleNamespace(tools=tools, cache_dir=tmp_path, use_subagent_thinking=lambda: False)
+    registry = SCRIPT._setup_tools(cfg, None, {}, {"code_generator": None})
+    assert registry.get("code_generator").error_feedback is flag

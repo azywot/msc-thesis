@@ -171,6 +171,7 @@ def _setup_tools(config, cache_manager, api_keys, model_providers) -> ToolRegist
                 model_provider=coding_model,
                 use_thinking=use_subagent_thinking,
                 return_code=config.tools.return_code,
+                error_feedback=config.tools.code_error_feedback,
             ))
 
     return registry

@@ -258,7 +258,19 @@ pass 1, before rebuilding arm C and rescuing again with the 8B reflector.
 
 The pilot is job 007 (`jobs/rsi/007_collect_8b_math_recovery.job`, config
 `collect_qwen3_8b_recovery.yaml`, `collect_sft_data.py --data-sources deepmath`). Its question
-ids are the job 004 ids, and vLLM seeds each request with the config seed, so a pilot run
-should follow its job 004 counterpart until the first failed code call or answerless turn.
-That makes the comparison close to paired; how often the two runs differ before any fix
-acts measures the remaining GPU nondeterminism.
+ids are the job 004 ids and the same seeds are used, but the runs are not paired run by run.
+
+Smoke test (SLURM 30759184, first 20 math questions, 7 min, completed without errors):
+- Prompts match job 004 exactly, yet 17 of 20 planning turns differ from job 004 after a
+  shared prefix (52 to 1358 characters). vLLM numerics depend on batch composition, so the
+  seed fixes the random stream but not the logits. The pilot is a fresh sample of the same
+  900 questions: compare it with job 004 per question (McNemar on pass-1 correctness and on
+  solved within 3), not per run. An effect of a few points is near the noise floor.
+- `answer_recovery` works: 1 nudge (qid 15, answered correctly after it, nudge absent from
+  the saved messages) and 1 recovered tool call (qid 3, pass 2, solved).
+- `code_error_feedback` did not reach the tool: `collect_sft_data.py` builds its own
+  `CodeGeneratorTool` instead of using the tool factory, so a crashed call (qid 28) still
+  returned `""`. Fixed in `_setup_tools` with a test; `run_call_intervention.py` uses the
+  factory and was not affected. The smoke test needs a rerun before the full pilot.
+- Solved 18 of 20 (job 004: 15 of 20), pass 1 15 of 20 (job 004: 13). Too few questions to
+  read anything into.
