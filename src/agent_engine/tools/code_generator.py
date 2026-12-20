@@ -57,6 +57,7 @@ class CodeGeneratorTool(BaseTool):
         model_provider = None,  # Optional: for sub-agent mode
         use_thinking: bool = False,  # Whether sub-agent uses thinking
         return_code: bool = False,  # Return generated code instead of executing it
+        error_feedback: bool = False,  # Tell the orchestrator why a run failed
     ):
         """Initialize code execution tool.
 
@@ -68,6 +69,9 @@ class CodeGeneratorTool(BaseTool):
             use_thinking: Whether sub-agent uses thinking mode
             return_code: When True, return generated code as output instead of executing it.
                 Required for code-generation benchmarks such as BigCodeBench.
+            error_feedback: When True, a failed run returns the traceback tail (or a
+                timeout notice plus the stdout printed before it) as ``output`` instead of
+                an empty string, and code runs unbuffered so that stdout survives a kill.
         """
         self.timeout_seconds = timeout_seconds
         self.max_output_chars = max_output_chars
@@ -75,6 +79,7 @@ class CodeGeneratorTool(BaseTool):
         self.model_provider = model_provider
         self.use_thinking = use_thinking
         self.return_code = return_code
+        self.error_feedback = error_feedback
         self.direct_mode = model_provider is None
         self._exec_counter = 0
 
@@ -315,7 +320,7 @@ class CodeGeneratorTool(BaseTool):
         if not code or not code.strip():
             return ToolResult(
                 success=False,
-                output="",
+                output=self._failure_text("No code was produced.") if self.error_feedback else "",
                 metadata={},
                 error="Empty code provided",
             )
@@ -328,7 +333,7 @@ class CodeGeneratorTool(BaseTool):
             logger.error(f"Syntax error in code: {exc}")
             return ToolResult(
                 success=False,
-                output="",
+                output=self._failure_text(f"SyntaxError: {exc}") if self.error_feedback else "",
                 metadata={},
                 error=f"Invalid Python syntax: {exc}",
             )
@@ -355,8 +360,10 @@ class CodeGeneratorTool(BaseTool):
         code_preview = code if len(code) <= 3000 else code[:3000] + "\n... [truncated]"
         logger.info("Generated code:\n%s", code_preview)
         try:
+            # -u keeps stdout unbuffered so a timeout can still report what was printed.
+            cmd = ["python", "-u", temp_file_path] if self.error_feedback else ["python", temp_file_path]
             process = subprocess.Popen(
-                ["python", temp_file_path],
+                cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -387,6 +394,8 @@ class CodeGeneratorTool(BaseTool):
                         f"{stdout.strip()}\n\n"
                         "[Note: Code execution encountered an error. Output above may be incomplete.]"
                     )
+                    if self.error_feedback:
+                        output += "\n" + self._traceback_tail(stderr, temp_file_path)
                     return ToolResult(
                         success=False,
                         output=output,
@@ -396,25 +405,41 @@ class CodeGeneratorTool(BaseTool):
 
                 return ToolResult(
                     success=False,
-                    output="",
+                    output=(
+                        self._failure_text(self._traceback_tail(stderr, temp_file_path))
+                        if self.error_feedback
+                        else ""
+                    ),
                     metadata={"return_code": process.returncode},
                     error=error_msg,
                 )
 
             except subprocess.TimeoutExpired:
                 logger.warning(f"Code execution timeout after {self.timeout_seconds}s")
+                partial = ""
                 try:
                     if hasattr(os, "setsid"):
                         os.killpg(os.getpgid(process.pid), signal.SIGKILL)
                     else:
                         process.kill()
-                    process.wait(timeout=5)
+                    if self.error_feedback:
+                        partial, _ = process.communicate(timeout=5)
+                    else:
+                        process.wait(timeout=5)
                 except Exception:
                     pass
 
+                notice = f"[Code execution timed out after {self.timeout_seconds} seconds"
+                if partial and partial.strip():
+                    notice = (
+                        f"{self._trim_output(partial).strip()}\n\n{notice}; "
+                        "the output above was printed before the timeout]"
+                    )
+                else:
+                    notice += "]"
                 return ToolResult(
                     success=False,
-                    output="",
+                    output=notice if self.error_feedback else "",
                     metadata={"timeout": self.timeout_seconds},
                     error=f"Code execution timeout after {self.timeout_seconds} seconds",
                 )
@@ -435,6 +460,15 @@ class CodeGeneratorTool(BaseTool):
         if len(text) > self.max_output_chars:
             return text[:self.max_output_chars] + "\n...[truncated]"
         return text
+
+    @staticmethod
+    def _failure_text(detail: str) -> str:
+        return f"[Code execution failed]\n{detail}"
+
+    def _traceback_tail(self, stderr: str, temp_file_path: str, lines: int = 8) -> str:
+        """Last lines of the traceback, with the temp file path replaced by a fixed name."""
+        tail = "\n".join((stderr or "").strip().splitlines()[-lines:]) or "Unknown error"
+        return self._trim_output(tail.replace(temp_file_path, "solution.py"))
 
     def _extract_error(self, stderr: str) -> str:
         """Extract concise error message from stderr."""
@@ -551,4 +585,5 @@ def build_code_generator(deps) -> CodeGeneratorTool:
         model_provider=deps.provider_for("code_generator"),
         use_thinking=deps.use_subagent_thinking,
         return_code=deps.config.tools.return_code,
+        error_feedback=deps.config.tools.code_error_feedback,
     )

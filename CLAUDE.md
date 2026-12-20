@@ -105,6 +105,8 @@ python scripts/generate_configs.py
 - `thinking_mode` — `NO` / `ORCHESTRATOR_ONLY` / `SUBAGENTS_ONLY` / `ALL`
 - `batch_size` — questions per batch (`-1` = all; `1` = no batching)
 - `sampling_by_thinking`: per-model `thinking` / `non_thinking` sampling blocks, vLLM only (rejected for API families). Qwen3 on vLLM defaults to the model-card blocks (0.6/0.95/20 thinking, 0.7/0.8/20 non-thinking) unless the entry sets `temperature`, `top_p` or `top_k`; pin `temperature: 0.0` for greedy. DeepSeek and OLMo family defaults sample at T=0.6.
+- `tools.code_error_feedback` (default `false`): failed `code_generator` runs return the traceback tail or a timeout notice instead of `""`
+- `answer_recovery` (default `false`): lenient tool-call parse for stray LaTeX backslashes, then one nudge turn when a turn has neither a tool call nor an answer
 - `--seed N` (CLI) overrides every seed and names the run dir `{split}_seed{N}_...`
 - `web_tool_provider` — `serper` (default, fetches full pages) or `tavily` (pre-cleaned content)
 - `gepa_prompt_path` — path to a GEPA `best_candidate.json`; when set, bypasses `PromptBuilder` and loads `system_prompt` + `planning_suffix` directly from the file (used for GEPA inference runs under `experiments/configs/qwen3/gepa_inference/`)

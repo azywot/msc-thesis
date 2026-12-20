@@ -12,13 +12,32 @@ from typing import Any, Dict, List, NamedTuple, Optional, Sequence
 
 from ..models.base import BaseModelProvider, _THINK_PREFIX_FAMILIES
 from ..utils.logging import get_logger
-from ..utils.parsing import extract_answer, parse_tool_call, strip_thinking_tags
+from ..utils.parsing import (
+    extract_answer,
+    parse_tool_call,
+    parse_tool_call_lenient,
+    strip_thinking_tags,
+)
 from ..utils.reasoning_context import get_attachment_context_for_code
 from .batching import BatchedTool, BatchJob, flush_batches
 from .state import ExecutionState
 from .tool import ToolRegistry, ToolResult
 
 logger = get_logger(__name__)
+
+# Sent once, with answer_recovery on, after a turn with neither a tool call nor an answer.
+ANSWER_NUDGE = (
+    "Your last reply made no tool call and gave no final answer. If you meant to use a "
+    "tool, make that tool call now. Otherwise give your final answer as \\boxed{...}."
+)
+
+
+_RECOVERY_KEYS = ("answer_nudges", "recovered_tool_calls", "nudged_reply")
+
+
+def recovery_metadata(state: "ExecutionState", prefix: str = "") -> Dict[str, Any]:
+    """Answer-recovery bookkeeping for output records; empty unless recovery acted."""
+    return {prefix + k: state.metadata[k] for k in _RECOVERY_KEYS if k in state.metadata}
 
 
 def _accumulate_usage(state: "ExecutionState", usage: Optional[Dict[str, int]]) -> None:
@@ -107,6 +126,7 @@ class AgenticOrchestrator:
         baseline: bool = False,
         planning_suffix: Optional[str] = None,
         acting_suffix: str = "",
+        answer_recovery: bool = False,
     ):
         """Initialize the orchestrator.
 
@@ -126,6 +146,11 @@ class AgenticOrchestrator:
             acting_suffix: Raw text appended to every memory-turn user message
                            (callers include any leading newlines). The empty
                            default leaves the prompt byte-identical.
+            answer_recovery: When ``True`` a turn with neither a tool call nor an
+                             extractable answer is retried with a lenient tool-call
+                             parse, and otherwise gets one nudge turn (``ANSWER_NUDGE``).
+                             The nudge is shown in that one prompt only and is not added
+                             to the recorded messages. ``False`` keeps the original loop.
         """
         self.model = model_provider
         self.tools = tool_registry
@@ -136,6 +161,7 @@ class AgenticOrchestrator:
         self.baseline = baseline
         self.planning_suffix: Optional[str] = planning_suffix
         self.acting_suffix: str = acting_suffix
+        self.answer_recovery = answer_recovery
         # Force tool-call prefix injection on action turns for families (DeepSeek)
         # that hallucinate tool use in their thinking blocks instead of emitting <tool_call>.
         # Disabled in baseline mode: the forced prefix injects a <sub_goal> tag which
@@ -196,7 +222,7 @@ class AgenticOrchestrator:
             logger.info(f"Turn {state.turn}/{self.max_turns}")
 
             try:
-                prompt_msgs = state.messages if self.baseline else self._build_memory_prompt(state, system_prompt)
+                prompt_msgs = self._turn_messages(state, system_prompt)
                 prompt = self.model.apply_chat_template(
                     prompt_msgs,
                     use_thinking=self.use_thinking,
@@ -211,6 +237,9 @@ class AgenticOrchestrator:
                 break
 
             tool_call = parse_tool_call(gen_result.text)
+            nudged = False
+            if not tool_call:
+                tool_call, nudged = self._recover_turn(state, gen_result.text)
             if tool_call:
                 self._index_reasoning_in_mind_map(gen_result.text, tool_call["name"], state)
                 tool_result = self._execute_tool(tool_call, state)
@@ -218,6 +247,8 @@ class AgenticOrchestrator:
                 clean_output = strip_thinking_tags(tool_result.output or "")
                 self._commit_tool_result(state, tool_call, clean_output)
                 logger.info(f"Tool '{tool_call['name']}' executed. Success: {tool_result.success}")
+            elif nudged:
+                logger.info(f"Q{question_id}: no tool call and no answer; nudging once")
             else:
                 state.finished = True
                 state.answer = extract_answer(gen_result.text)
@@ -417,11 +448,7 @@ class AgenticOrchestrator:
         # Each state keeps its own system prompt: a batch can mix domains.
         prompts = [
             self.model.apply_chat_template(
-                (
-                    s.messages
-                    if self.baseline
-                    else self._build_memory_prompt(s, s.messages[0]["content"])
-                ),
+                self._turn_messages(s, s.messages[0]["content"]),
                 use_thinking=self.use_thinking,
                 force_tool_call=self._force_tool_call and s.turn == 1,
             )
@@ -444,9 +471,14 @@ class AgenticOrchestrator:
             s.current_output = gen_result.text
             _accumulate_usage(s, gen_result.usage)
             tool_call = parse_tool_call(gen_result.text)
+            nudged = False
+            if not tool_call:
+                tool_call, nudged = self._recover_turn(s, gen_result.text)
 
             if tool_call:
                 self._classify_tool_call(s, tool_call, gen_result.text, jobs_by_tool, immediate_results)
+            elif nudged:
+                logger.info(f"Q{s.question_id}: no tool call and no answer; nudging once")
             else:
                 s.finished = True
                 s.answer = extract_answer(gen_result.text)
@@ -458,6 +490,40 @@ class AgenticOrchestrator:
             # self._commit_tool_result is looked up on the instance at call time
             # so a subclass or a test double still sees its own commit path.
             flush_batches(jobs_by_tool, self._commit_tool_result, _accumulate_usage)
+
+    def _turn_messages(self, s: ExecutionState, system_prompt: str) -> List[Dict[str, Any]]:
+        """Messages for the next turn; adds a pending answer nudge for this prompt only."""
+        msgs = s.messages if self.baseline else self._build_memory_prompt(s, system_prompt)
+        nudge = s.metadata.pop("_answer_nudge", None)
+        return list(msgs) + nudge if nudge else msgs
+
+    def _recover_turn(self, s: ExecutionState, text: str):
+        """With ``answer_recovery`` on, handle a turn that has no parsable tool call.
+
+        Returns ``(tool_call, nudged)``: a call recovered by the lenient parser, or
+        ``nudged=True`` when the turn has no answer either and a nudge was queued for the
+        next turn (at most once per question, only while a turn is left).
+        """
+        if not self.answer_recovery:
+            return None, False
+        tool_call = parse_tool_call_lenient(text)
+        if tool_call:
+            s.metadata["recovered_tool_calls"] = s.metadata.get("recovered_tool_calls", 0) + 1
+            return tool_call, False
+        if (
+            extract_answer(text) is None
+            and not s.metadata.get("answer_nudges")
+            and s.turn < self.max_turns
+        ):
+            reply = strip_thinking_tags(text)
+            s.metadata["answer_nudges"] = 1
+            s.metadata["nudged_reply"] = reply
+            s.metadata["_answer_nudge"] = [
+                {"role": "assistant", "content": reply},
+                {"role": "user", "content": ANSWER_NUDGE},
+            ]
+            return None, True
+        return None, False
 
     def _classify_tool_call(
         self,

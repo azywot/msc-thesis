@@ -21,13 +21,16 @@ Last updated: 2026-12-20.
 | 4b. Go/no-go gate, 32B | **pass** in search (+14.9 points); math +4.3 | `gate.md` in the rescue folder; figures in `report_32b/` |
 | Blind check, 32B (runbook step 5) | not run | |
 | 5. Arm I build, training, evaluation | not started; build from `rescue_32b` | |
+| Math triage, 8B (code calls, missing answers) | done 2026-12-20; no GPU used | `experiments/results/rsi/triage/2026-12-20_math/` |
 
 ## 1. Collection
 
 Job 29734634, 2026-11-27 14:41 to 20:00 (5 h 20 min), exit 0. Qwen3-8B in every role,
 seed prompts, team thinking off, three passes over the 1800 training questions (900 math,
 900 search). Passes 2 and 3 rerun only the questions still unsolved, so the file holds
-3336 records (1800 + 853 + 683). No error records and no empty predictions.
+3336 records (1800 + 853 + 683). No error records. 310 records (98 math, 212 search) have an
+empty prediction because the final turn holds no extractable answer; the math cases are
+analysed in the math triage section below.
 
 | | Math (900) | Search (900) |
 | --- | --- | --- |
@@ -175,3 +178,79 @@ although the seeds are the same: the control resumes at the step the fix names, 
 ## 5. Arm I, training and evaluation
 
 Pending.
+
+## Math triage: code calls and missing answers (2026-12-20)
+
+Why math gains so little in the rescue (+1.9 points with the 8B reflector, +4.3 with
+32B). Run with the `rsi-failure-triage` skill on the job 004 collection and the 8B rescue;
+CPU only. Scripts: `scripts/failure_modes/rsi/triage_code_calls.py` (counts) and
+`replay_code_calls.py` (re-runs the saved code). Outputs, labels and samples are in the
+triage folder above.
+
+**Code calls that return nothing.** 112 of the 431 `code_generator` calls in math runs
+(26%) gave the orchestrator nothing: 105 an empty string, 7 "(No output)". The cause is in
+the tool: on a crash or a timeout `CodeGeneratorTool` puts the reason in
+`ToolResult.error` and returns `output=""`, and the orchestrator only reads `output`.
+The code the tool ran was recovered exactly (all 431 calls match the executed files in
+`cache/code_temp/29734634/`) and re-run:
+
+| Replay outcome | Calls |
+| --- | --- |
+| Crash (TypeError 28, ValueError 21, NameError 12, AttributeError 7, EOFError 7, other 16) | 91 |
+| Timeout at 60 s, nothing printed | 11 |
+| Timeout at 60 s, printed partial results | 3 |
+| Ran cleanly, printed nothing (the search found no match) | 7 |
+
+The replay agrees with the original result for every call (every empty string was a crash
+or a timeout, every "(No output)" ran cleanly). Typical crashes are small bugs the
+sub-agent could fix if it saw the message, for example indexing a list with a sympy symbol
+or calling `input()`.
+
+- After an empty result the orchestrator repeats the same task in 34 of 59 follow-up
+  calls, so it retries blind.
+- Runs with at least one empty result: 65, accuracy 30.8%; runs whose code calls all
+  returned output: 228, accuracy 42.1%.
+- 22 of the 210 math rescue candidates have such a call (56 calls). The 8B fix rescued 1
+  of them, the control 8.
+- The fixes walk into the same problem: 216 of the 377 executed math fixes are themselves
+  a `code_generator` call, and 88 of the 301 code calls after a fix returned nothing.
+
+Offline fixes, counted on the 112 calls: passing the error text to the orchestrator turns
+105 into a message it can act on (50 of the 56 in candidate runs); keeping stdout printed
+before a timeout helps 3; printing the last expression helps none (the 7 silent runs print
+only on a match, and nothing matched). Sampled labels (10 crashes, 10 timeouts, 7 silent
+runs, read by a Haiku agent and spot-checked) agree: every crash is an ordinary runtime
+error, timeouts split into 6 unbounded loops and 4 slow symbolic or numeric computations,
+and 6 of the 7 silent runs are one question whose search stops at 1000 while the answer is
+1905. The labels' "would change the answer" field is not reliable and is not used.
+
+**Final turns with no answer.** 98 math runs (66 of the 630 candidate runs, 50 of the 210
+candidate questions) end with no extractable answer: no `\boxed{}` and no "Answer:".
+
+- 13 end in a tool call that never ran: the JSON has a LaTeX backslash such as `\cos`
+  that is not a valid escape, the parser fails, and the turn counts as a final answer.
+  Escaping stray backslashes would parse 9 of them. 4 candidate questions.
+- 32 announce a computation ("we now proceed to compute ... using the code generator")
+  and stop without the call. 20 candidate questions.
+- 53 end in prose with no answer marker.
+
+**Decision.** No GPU run yet. The lever is in the tool and the orchestrator loop, not the
+reflector: a better fix cannot help a run whose code result comes back blank. Proposed,
+behind config flags that are off by default so earlier runs stay comparable:
+
+1. Code error feedback: on a crash return the error line and the last traceback lines; on
+   a timeout return "timed out after 60 s" plus any stdout printed before it (run with
+   `python -u`).
+2. Missing answer: when the final turn has no extractable answer, escape stray
+   backslashes and retry the tool-call parse, and otherwise give the orchestrator one more
+   turn asking for the call it announced or a `\boxed{}` answer.
+
+Both are implemented on `feat/math-code-triage` as `tools.code_error_feedback` and
+`answer_recovery` (tests in `tests/unit/test_code_feedback_and_answer_recovery.py`); no run
+uses them yet. With recovery on, a nudged run that then makes the call is recorded without
+the nudge, so whether arm C keeps such runs is decided at build time from the
+`answer_nudges` field. The flags must be on for collection, rescue and evaluation of both
+arms alike. The
+cheapest check is a math-only collection with both flags (900 questions, about half of
+job 004's 5 h 20 min), compared against 690 of 900 solved at least once and 59.8% on
+pass 1, before rebuilding arm C and rescuing again with the 8B reflector.

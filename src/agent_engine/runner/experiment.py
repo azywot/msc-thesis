@@ -25,6 +25,7 @@ from agent_engine.config import load_experiment_config
 from agent_engine.config.loader import apply_seed_override, config_fingerprint
 from agent_engine.models.base import get_tool_call_format
 from agent_engine.core import AgenticOrchestrator
+from agent_engine.core.orchestrator import recovery_metadata
 from agent_engine.utils import setup_logging, set_seed
 from agent_engine.utils.wandb_logging import log_results_wandb
 from agent_engine.datasets import DatasetRegistry
@@ -273,6 +274,7 @@ def run_experiment(args):
                 bundle_planning_suffix if prompt_bundle_path is not None else gepa_planning_suffix
             ),
             **({"acting_suffix": bundle_acting_suffix} if prompt_bundle_path is not None else {}),
+            answer_recovery=config.answer_recovery,
         )
 
         raw_batch = getattr(config, "batch_size", -1) or -1
@@ -323,6 +325,7 @@ def run_experiment(args):
                     "tool_counts": state.tool_counts,
                     "token_usage": token_usage,
                     "metadata": ex.metadata,
+                    **recovery_metadata(state),
                 })
                 logger.info(
                     "Q%s tokens — prompt: %d  completion: %d  total: %d",

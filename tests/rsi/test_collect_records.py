@@ -179,3 +179,13 @@ def test_grading_accepts_alias(monkeypatch, tmp_path):
     recs = _records(out)
     assert len(recs) == 1 and recs[0]["correct"] is True
     assert recs[0]["aliases"] == ["NYC", "New York City"]
+
+
+def test_make_record_carries_answer_recovery_fields_only_when_set():
+    row = {"_qid": 4, "question": "q", "data_source": "nq", "result": "a"}
+    st = _state()
+    assert "answer_nudges" not in SCRIPT.make_record(row, st, 0, 0, [], "x", True)
+    st.metadata.update(answer_nudges=1, nudged_reply="we now compute", recovered_tool_calls=2)
+    rec = SCRIPT.make_record(row, st, 0, 0, [], "x", True)
+    assert rec["answer_nudges"] == 1 and rec["recovered_tool_calls"] == 2
+    assert rec["nudged_reply"] == "we now compute"

@@ -9,6 +9,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased] — feat/gepa-integration
 
 ### Added
+- **Code error feedback and answer recovery** (`feat/math-code-triage`). Two opt-in flags,
+  both off by default; when off, prompts, outputs and config fingerprints are unchanged.
+  `tools.code_error_feedback: true` makes a failed `code_generator` run return the
+  traceback tail, or a timeout notice plus the stdout printed before it, instead of an
+  empty string. `answer_recovery: true` retries a turn's `<tool_call>` with stray LaTeX
+  backslashes escaped, and gives a turn with neither a tool call nor an answer one nudge
+  turn. Records written by the runner, `collect_sft_data.py` and the rescue carry
+  `answer_nudges`, `recovered_tool_calls` and `nudged_reply` when recovery acted. Motivated
+  by the math triage in `docs/pipelines/rsi_intervention_results.md`.
+- **RSI failure triage** (`feat/math-code-triage`). Skill `rsi-failure-triage`, agent
+  `trajectory-reader`, and `scripts/failure_modes/rsi/{triage_code_calls,replay_code_calls}.py`.
 - **RSI phase 1 prompt search** (`feat/mass-rsi`). MASS-style search over a prompt bundle
   (orchestrator parts, `web_search` and `code_generator` templates) with Qwen3-8B in every
   role; the reflector is the same in-process vLLM engine by default, or Qwen3-32B over a

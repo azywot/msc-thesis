@@ -82,6 +82,11 @@ def config_fingerprint(config: ExperimentConfig) -> str:
         d.pop(key, None)
     if d.get("prompt_bundle_path") is None:
         d.pop("prompt_bundle_path", None)  # keeps fingerprints of pre-existing configs stable
+    # Opt-in flags added later: drop them while off so older fingerprints still match.
+    if not d.get("answer_recovery"):
+        d.pop("answer_recovery", None)
+    if not d.get("tools", {}).get("code_error_feedback"):
+        d.get("tools", {}).pop("code_error_feedback", None)
     for model_d in d.get("models", {}).values():
         model_d.pop("seed", None)
     return hashlib.sha256(json.dumps(d, sort_keys=True).encode("utf-8")).hexdigest()

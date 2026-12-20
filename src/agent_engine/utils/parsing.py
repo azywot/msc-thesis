@@ -147,6 +147,34 @@ def parse_tool_call(text: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+# An escaped backslash (kept) or a backslash that does not start a valid JSON escape.
+_JSON_BACKSLASH = re.compile(r'\\\\|\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})')
+
+
+def parse_tool_call_lenient(text: str) -> Optional[Dict[str, Any]]:
+    """Retry the last ``<tool_call>`` payload with stray backslashes escaped.
+
+    Models write LaTeX such as ``\\cos`` inside JSON arguments; ``\\c`` is not a valid JSON
+    escape, so :func:`parse_tool_call` rejects the whole call. Only used when
+    ``answer_recovery`` is on, after the strict parser found nothing.
+    """
+    matches = re.findall(r'<tool_call>(.*?)</tool_call>', text or "", re.DOTALL)
+    if not matches:
+        return None
+    raw = matches[-1].strip()
+    fixed = _JSON_BACKSLASH.sub(lambda m: m.group(0) if m.group(0) == "\\\\" else "\\\\", raw)
+    if fixed == raw:
+        return None
+    try:
+        tool_call = json.loads(fixed)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(tool_call, dict) and "name" in tool_call:
+        tool_call.setdefault("arguments", {})
+        return tool_call
+    return None
+
+
 def _extract_balanced_boxed(text: str) -> Optional[str]:
     """Extract the last \\boxed{...} in text with proper nested-brace balancing.
 

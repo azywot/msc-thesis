@@ -110,6 +110,7 @@ def build_runtime(exp, icfg):
         use_thinking=exp.use_orchestrator_thinking(),
         cache_manager=cache_manager,
         baseline=False,
+        answer_recovery=exp.answer_recovery,
     )
     reflector = build_reflector(icfg.reflector, orchestrator_model)
     tokenizer = AutoTokenizer.from_pretrained(icfg.reflector.model)

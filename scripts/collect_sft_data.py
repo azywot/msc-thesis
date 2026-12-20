@@ -39,6 +39,7 @@ load_dotenv()
 from agent_engine.caching import CacheManager
 from agent_engine.config import load_experiment_config
 from agent_engine.core import AgenticOrchestrator, ToolRegistry
+from agent_engine.core.orchestrator import recovery_metadata
 from agent_engine.datasets.evaluators.metrics import evaluate_answer
 from agent_engine.models.base import ModelFamily, get_tool_call_format
 from agent_engine.prompts.builder import PromptBuilder
@@ -97,6 +98,7 @@ def make_record(
         "raw_query_analysis": state.raw_query_analysis,
         "action_history": state.action_history,
         "subagent_calls": state.metadata.get("subagent_calls", []),
+        **recovery_metadata(state),
     }
 
 
@@ -322,6 +324,7 @@ def main():
         use_thinking=config.use_orchestrator_thinking(),
         cache_manager=cache_manager,
         baseline=False,
+        answer_recovery=config.answer_recovery,
     )
 
     # ── Run (multi-pass with skip-solved optimisation) ────────────────────────

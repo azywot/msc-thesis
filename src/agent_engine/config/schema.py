@@ -43,6 +43,10 @@ class ToolsConfig(BaseModel):
         max_doc_len: Maximum characters per fetched document snippet.
         max_search_content_chars: Maximum total characters of formatted search results
         passed to the sub-agent LLM before truncation.
+        code_error_feedback: When ``True`` a failed ``code_generator`` run returns the
+            traceback tail (or a timeout notice plus what was printed before it) to the
+            orchestrator instead of an empty string. Off by default so earlier runs stay
+            comparable.
     """
     enabled_tools: List[str] = ["web_search", "code_generator"]
     direct_tool_call: bool = True
@@ -52,6 +56,7 @@ class ToolsConfig(BaseModel):
     top_k_results: int = 5
     max_doc_len: int = 3000
     max_search_content_chars: int = 14000
+    code_error_feedback: bool = False
 
 
 class DatasetConfig(BaseModel):
@@ -107,6 +112,10 @@ class ExperimentConfig(BaseModel):
         wandb_project: W&B project name (required when ``use_wandb=True``).
         cache_dir: Root directory for search and URL caches.
         slurm: SLURM resource configuration for HPC job submission.
+        answer_recovery: When ``True`` a turn with neither a tool call nor an extractable
+            answer gets a lenient tool-call parse (stray LaTeX backslashes escaped) and
+            otherwise one nudge turn asking for the call or a ``\\boxed{}`` answer. Off by
+            default so earlier runs stay comparable.
     """
 
     name: str
@@ -126,6 +135,7 @@ class ExperimentConfig(BaseModel):
     slurm: SlurmConfig = SlurmConfig()
     gepa_prompt_path: Optional[Path] = None
     prompt_bundle_path: Optional[Path] = None
+    answer_recovery: bool = False
 
     @field_validator(
         "output_dir", "cache_dir", "gepa_prompt_path", "prompt_bundle_path", mode="before"

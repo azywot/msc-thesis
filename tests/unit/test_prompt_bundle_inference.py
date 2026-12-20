@@ -141,6 +141,8 @@ def test_fingerprint_unchanged_when_bundle_unset():
     for key in ("seed", "output_dir", "slurm", "use_wandb", "wandb_project", "description", "name"):
         d.pop(key, None)
     d.pop("prompt_bundle_path")
+    d.pop("answer_recovery")  # later opt-in flags, also dropped while off
+    d["tools"].pop("code_error_feedback")
     expected = hashlib.sha256(json.dumps(d, sort_keys=True).encode("utf-8")).hexdigest()
     assert config_fingerprint(cfg) == expected
 

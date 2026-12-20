@@ -19,6 +19,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 
 from pydantic import BaseModel, Field
 
+from agent_engine.core.orchestrator import recovery_metadata
 from agent_engine.datasets.evaluators.metrics import evaluate_answer
 from rsi.intervention.fix import (
     FixParseError,
@@ -170,6 +171,8 @@ def _row(e: dict, state, control_state, attempt: int, seed: int) -> dict:
         "control_step": e["control_step"],
         "control_correct": _grade(control_prediction, rec),
         "control_prediction": control_prediction,
+        **(recovery_metadata(state) if state is not None else {}),
+        **recovery_metadata(control_state, prefix="control_"),
     }
 
 
