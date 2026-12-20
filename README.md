@@ -34,6 +34,7 @@ Instruct). **Backends:** vLLM (cluster), MLX (Apple Silicon), OpenAI / Anthropic
 | Optimise prompts (GEPA) | [docs/pipelines/gepa.md](docs/pipelines/gepa.md) |
 | Search prompts with a self-reflector (RSI phase 1) | [docs/pipelines/rsi.md](docs/pipelines/rsi.md) |
 | Fix failed tool calls with a reflector and fine-tune on the rescues (RSI tool-call intervention) | [docs/pipelines/rsi_intervention.md](docs/pipelines/rsi_intervention.md) |
+| Overview of that pipeline: stages, sample counts, status | [docs/pipelines/rsi_intervention_overview.md](docs/pipelines/rsi_intervention_overview.md) |
 | Fine-tune (SFT / RL / Prefix-RFT) | [docs/pipelines/sft.md](docs/pipelines/sft.md), [docs/pipelines/rl.md](docs/pipelines/rl.md), [docs/pipelines/prefix-rft.md](docs/pipelines/prefix-rft.md) |
 | Add a benchmark | [docs/guides/add-a-benchmark.md](docs/guides/add-a-benchmark.md) |
 | Add a tool or sub-agent | [docs/guides/add-a-tool-or-subagent.md](docs/guides/add-a-tool-or-subagent.md) |
