@@ -22,7 +22,7 @@ Last updated: 2026-12-20.
 | Blind check, 32B (runbook step 5) | not run | |
 | 5. Arm I build, training, evaluation | not started; build from `rescue_32b` | |
 | Math triage, 8B (code calls, missing answers) | done 2026-12-20; no GPU used | `experiments/results/rsi/triage/2026-12-20_math/` |
-| Math pilot with both fixes (job 007) | submitted (SLURM 30759879) | `data/training/rsi_phase2/collect_8b_math_recovery/` |
+| Math pilot with both fixes (job 007) | done (SLURM 30759879): mechanisms fixed, accuracy +2.4 pass 1 (p=0.11) | `data/training/rsi_phase2/collect_8b_math_recovery/` |
 
 ## 1. Collection
 
@@ -278,3 +278,36 @@ Smoke test (SLURM 30759184, first 20 math questions, 7 min, completed without er
   because the collector's temp dir is relative; `_traceback_tail` now replaces both forms.
 - Solved 18 of 20 (job 004: 15 of 20), pass 1 15 of 20 (job 004: 13). Too few questions to
   read anything into.
+
+## Math pilot results (job 007, 2026-12-20)
+
+SLURM 30759879, 1 h 16 min on one H100, no errors. 900 math questions, both flags on,
+compared with job 004 math per question (the runs are independent samples, see above).
+
+| | Job 004 | Pilot | Per question |
+| --- | --- | --- | --- |
+| Correct on pass 1 | 538 (59.8%) | 560 (62.2%) | 98 pilot only, 76 job 004 only: net +22 (+2.4 points), McNemar exact p = 0.11 |
+| Solved within 3 tries | 690 | 701 | 56 pilot only, 45 job 004 only: net +11 (+1.2 points), p = 0.32 |
+| Runs | 1521 | 1473 | |
+| Code calls | 431 in 293 runs | 526 in 317 runs | |
+| Code calls returning nothing | 105 | 0 (120 error texts, 11 timeout texts) | |
+| After a failed code call, next code call runs | 13 of 54 (24%) | 38 of 95 (40%) | |
+| Runs with a failed code call that end correct | 19 of 64 (29.7%) | 21 of 60 (35.0%) | |
+| Runs with no answer | 98 | 11 | |
+| Nudged runs | n/a | 77 (25 correct; 41 on pass 1, 20 correct) | |
+| Runs with a recovered tool call | n/a | 10 (4 correct) | |
+
+Reading:
+- Both flags do what they were built for: no empty code results, and 98 answerless runs
+  down to 11. After an error the model fixes its code more often (40% against 24%).
+- The accuracy gain is small and not significant. The 20 pass-1 runs that are correct after
+  a nudge account for almost all of the +22 net; the runs with a failed code call gain only
+  2 correct runs, so error feedback itself moves accuracy very little.
+- The 0-of-3 set churns: of job 004's 210 math candidates the pilot solves 56, while 45
+  questions job 004 solved are now 0 of 3 (199 candidates). Most of the boundary is sampling
+  noise, which matches the rescue controls (46 of 210 solved with no fix, 8B reflector).
+- Implication for the rescue: the flags remove junk failures (empty code results, answerless
+  runs) from the candidates and from arm C, but they do not create a larger pool of fixable
+  math failures. A math rescue on the new candidates is the direct test of whether the gate
+  moves; a large change is not expected.
+

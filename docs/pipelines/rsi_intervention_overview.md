@@ -323,8 +323,8 @@ How: job 007 with `SUBSET=20` (first 20 math questions, 3 passes, about 7 min).
 | Step | What | Size | Status |
 | --- | --- | --- | --- |
 | a | Smoke test of job 007 | first 20 math questions | done (SLURM 30759184, rerun 30759700) |
-| b | Math pilot (job 007, `collect_qwen3_8b_recovery.yaml`, `--data-sources deepmath`) | 900 questions, about 1500 runs, about 3 h on one H100 | running (SLURM 30759879) |
-| c | Compare with job 004 math per question: McNemar on first-try correctness and on solved in 3 tries; triage script on the new records | baselines: 59.8% first try, 690 solved, 112 empty code results, 98 runs with no answer | after b |
+| b | Math pilot (job 007, `collect_qwen3_8b_recovery.yaml`, `--data-sources deepmath`) | 900 questions, 1473 runs, 1 h 16 min on one H100 | done (SLURM 30759879) |
+| c | Compare with job 004 math per question: McNemar on first-try correctness and on solved in 3 tries; triage script on the new records | first try 59.8% to 62.2% (net +2.4, p = 0.11); solved 690 to 701 (p = 0.32); empty code results 105 to 0; runs with no answer 98 to 11 | done |
 | d | If math improves: stages 1 to 4 again with the flags | 1800 questions, then the new 0-of-3 set | open |
 | e | Then stages 5 to 8 | as above | open |
 
