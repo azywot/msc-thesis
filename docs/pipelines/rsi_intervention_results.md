@@ -343,6 +343,9 @@ Reading:
   nudge or the changed question set.
 - After a failed code call the model repairs its code no more often than before (about one
   time in three), so in the rescue the traceback rarely turns into a working call.
+- Fix rows whose continuation hit a failed code call end correct as often as the other fix
+  rows, in both runs: job 005 8 of 60 (13.3%) against 42 of 317 (13.2%); job 008 4 of 34
+  (11.8%) against 37 of 308 (12.0%). Seeing the error does not change the outcome of a fix.
 - The flags do remove the junk endings (empty predictions 23 and 37 down to 5 and 5).
 - Conclusion: empty code results were not what limited the math rescue. The remaining math
   failures are mostly reasoning errors that one fixed tool call does not repair. The flags

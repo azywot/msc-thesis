@@ -112,3 +112,17 @@ def test_math_recovery_rescue_job():
     assert "--config experiments/configs/rsi/phase2/rescue_qwen3_8b_recovery.yaml" in text
     assert '--out-dir "$RESCUE_DIR"' in text and '"$COLLECT_DIR"/collected_*.jsonl' in text
 
+
+
+def test_search_recovery_collection_job():
+    job = "009_collect_8b_search_recovery.job"
+    subprocess.run(["bash", "-n", str(JOBS / job)], check=True)
+    got = _resolve(job, {})
+    assert got["COLLECT_DIR"] == "data/training/rsi_phase2/collect_8b_search_recovery"
+    got = _resolve(job, {"SUBSET": "20"})
+    assert got["COLLECT_DIR"] == "data/training/rsi_phase2/collect_8b_search_recovery_subset20"
+    assert got["SUBSET_ARG"] == "--subset 20"
+    text = (JOBS / job).read_text()
+    assert "--config experiments/configs/rsi/phase2/collect_qwen3_8b_recovery.yaml" in text
+    assert "--data-sources hotpotqa nq" in text and "--n-samples 3" in text
+    assert '--output-dir "$COLLECT_DIR"' in text and "$SUBSET_ARG" in text
