@@ -222,3 +222,35 @@ def test_setup_tools_passes_code_error_feedback(tmp_path, flag):
     cfg = SimpleNamespace(tools=tools, cache_dir=tmp_path, use_subagent_thinking=lambda: False)
     registry = SCRIPT._setup_tools(cfg, None, {}, {"code_generator": None})
     assert registry.get("code_generator").error_feedback is flag
+
+
+def test_resume_appends_only_missing_runs(monkeypatch, tmp_path):
+    rows = [
+        {"question": f"q{i}", "result": "gold", "data_source": "nq", "extra_info": None}
+        for i in range(3)
+    ]
+    asked = []
+
+    def predict(q):
+        asked.append(q)
+        return _state(answer="wrong")
+
+    seeds, out = _setup_main(tmp_path, monkeypatch, rows, predict)
+    out.mkdir()
+    old = out / "collected_old.jsonl"
+    done = [
+        {"question_id": 0, "pass": 1, "correct": True},
+        {"question_id": 1, "pass": 1, "correct": False},
+        # a failed batch leaves an error row; it is run again
+        {"question_id": 2, "pass": 1, "correct": False, "error": "boom"},
+    ]
+    old.write_text("".join(json.dumps(r) + "\n" for r in done))
+    monkeypatch.setattr("sys.argv", [*__import__("sys").argv, "--resume", str(old)])
+    SCRIPT.main()
+
+    assert list(out.glob("collected_*.jsonl")) == [old]
+    recs = [json.loads(line) for line in old.read_text().splitlines()]
+    new = [(r["question_id"], r["pass"], r["seed"]) for r in recs[len(done):]]
+    # q0 is solved; q1 resumes at pass 2; q2 reruns pass 1. Seeds stay seed + pass index.
+    assert new == [(2, 1, 10), (1, 2, 11), (2, 2, 11), (1, 3, 12), (2, 3, 12)]
+    assert asked == ["q2", "q1", "q2", "q1", "q2"]

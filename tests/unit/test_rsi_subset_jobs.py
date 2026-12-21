@@ -1,4 +1,4 @@
-"""Jobs 004 to 008 take an optional SUBSET that points them at a subset folder."""
+"""Jobs 004 to 010 take an optional SUBSET that points them at a subset folder."""
 
 import re
 import subprocess
@@ -126,6 +126,25 @@ def test_search_recovery_collection_job():
     assert "--config experiments/configs/rsi/phase2/collect_qwen3_8b_recovery.yaml" in text
     assert "--data-sources hotpotqa nq" in text and "--n-samples 3" in text
     assert '--output-dir "$COLLECT_DIR"' in text and "$SUBSET_ARG" in text
+
+
+def test_search_recovery_collection_job_resume(tmp_path):
+    text = (JOBS / "009_collect_8b_search_recovery.job").read_text()
+    assert "$RESUME_ARG" in text.split("python scripts/collect_sft_data.py")[1]
+    block = text[text.index("# --- resume handling begin") : text.index("# --- resume handling end")]
+
+    def run(env):
+        return subprocess.run(
+            ["bash", "-c", block + '\necho "[$RESUME_ARG]"'],
+            env={"PATH": "/usr/bin:/bin", **env}, capture_output=True, text=True,
+        )
+
+    assert run({}).stdout.strip() == "[]"
+    done = tmp_path / "collected_x.jsonl"
+    done.write_text("")
+    assert run({"RESUME": str(done)}).stdout.strip() == f"[--resume {done}]"
+    missing = run({"RESUME": str(tmp_path / "nope.jsonl")})
+    assert missing.returncode == 1 and "not found" in missing.stdout
 
 
 def test_search_recovery_rescue_job():

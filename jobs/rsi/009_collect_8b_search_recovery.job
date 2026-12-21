@@ -73,6 +73,17 @@ if [[ -n "${SUBSET:-}" ]]; then
     SUBSET_ARG="--subset ${SUBSET}"
 fi
 # --- subset handling end
+# --- resume handling begin
+# RESUME=<collected_*.jsonl> continues an unfinished run in that file (e.g. after a timeout).
+RESUME_ARG=""
+if [[ -n "${RESUME:-}" ]]; then
+    if [[ ! -f "$RESUME" ]]; then
+        echo "ERROR: RESUME file not found: $RESUME"
+        exit 1
+    fi
+    RESUME_ARG="--resume ${RESUME}"
+fi
+# --- resume handling end
 
 mkdir -p out/rsi "$COLLECT_DIR"
 
@@ -82,7 +93,8 @@ python scripts/collect_sft_data.py \
     --data-sources hotpotqa nq \
     --output-dir "$COLLECT_DIR" \
     --n-samples 3 \
-    $SUBSET_ARG
+    $SUBSET_ARG \
+    $RESUME_ARG
 
 echo ""
 echo "Collection complete at: $(date)"

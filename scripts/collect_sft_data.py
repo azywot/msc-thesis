@@ -199,6 +199,25 @@ def select_rows(df: pd.DataFrame, subset: int = -1, data_sources=None) -> List[D
     return [{"_qid": int(i), **r} for i, r in zip(df.index, df.to_dict("records"))]
 
 
+def load_resume_state(path):
+    """Solved question ids and done (question_id, pass) runs of an unfinished collection.
+
+    Rows with an "error" key come from a failed batch and do not count as done.
+    """
+    solved, done = set(), set()
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            rec = json.loads(line)
+            if "error" in rec:
+                continue
+            done.add((rec["question_id"], rec["pass"]))
+            if rec.get("correct"):
+                solved.add(rec["question_id"])
+    return solved, done
+
+
 def main():
     parser = argparse.ArgumentParser(description="Collect SFT trajectories from teacher model.")
     parser.add_argument(
@@ -240,6 +259,15 @@ def main():
         help=(
             "Keep only these data_source values (e.g. deepmath). Question ids stay the row "
             "positions in the full parquet, so runs compare question for question."
+        ),
+    )
+    parser.add_argument(
+        "--resume",
+        default=None,
+        metavar="JSONL",
+        help=(
+            "Continue an unfinished collection: append to this file, skip solved questions "
+            "and (question, pass) runs it already has. Rows with an error are run again."
         ),
     )
     args = parser.parse_args()
@@ -366,20 +394,33 @@ def main():
     total_count = 0
     # question_ids already solved — skipped in subsequent passes to save compute.
     solved: set = set()
+    # (question_id, pass) runs already in the --resume file.
+    done_runs: set = set()
+    if args.resume:
+        solved, done_runs = load_resume_state(args.resume)
+        logger.info("Resuming %s: %d runs done, %d questions solved",
+                    args.resume, len(done_runs), len(solved))
     # Lightweight per-source counters for the final summary (no full records in memory).
     by_source: Dict[str, Dict[str, int]] = {}
 
 
     # Open the JSONL output file once and stream records as they arrive so that
     # progress is preserved even if the job is cancelled mid-run.
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    all_path = output_dir / f"collected_{ts}.jsonl"
-    jsonl_file = open(all_path, "w", encoding="utf-8")
+    if args.resume:
+        all_path = Path(args.resume)
+        jsonl_file = open(all_path, "a", encoding="utf-8")
+    else:
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        all_path = output_dir / f"collected_{ts}.jsonl"
+        jsonl_file = open(all_path, "w", encoding="utf-8")
     logger.info("Streaming results → %s", all_path)
 
     try:
         for pass_idx in range(args.n_samples):
-            remaining = [r for r in rows if r["_qid"] not in solved]
+            remaining = [
+                r for r in rows
+                if r["_qid"] not in solved and (r["_qid"], pass_idx + 1) not in done_runs
+            ]
             if not remaining:
                 logger.info("All questions solved after pass %d — stopping early.", pass_idx)
                 break
