@@ -278,3 +278,49 @@ def test_f1_is_zero_when_nothing_overlaps():
 
 def test_f1_is_one_for_identical_sets():
     assert _f1_score({"a", "b"}, {"a", "b"}) == 1.0
+
+
+# --- decoding -------------------------------------------------------------
+
+
+def _old_text(content):
+    """What the fetcher returned before: BeautifulSoup guessing the encoding from bytes."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(content, "html.parser")
+    for tag in soup(["script", "style", "nav", "footer", "header"]):
+        tag.decompose()
+    text = soup.get_text(separator="\n", strip=True)
+    lines = (line.strip() for line in text.splitlines())
+    return "\n".join(p.strip() for line in lines for p in line.split("  ") if p.strip())
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        HTML,
+        '<html><head><meta charset="utf-8"></head><body><p>Zürich 漢字</p></body></html>'.encode(),
+        '<html><head><meta charset="iso-8859-2"></head><body><p>Łódź</p></body></html>'.encode(
+            "iso-8859-2"
+        ),
+        "<p>naïve café, undeclared utf-8</p>".encode(),
+        b"\xef\xbb\xbf<p>with a byte order mark</p>",
+    ],
+)
+def test_ordinary_pages_decode_as_before(no_network, content):
+    no_network.setattr(url_fetcher.requests, "get", lambda *a, **k: FakeResponse(content=content))
+    assert extract_text_from_url("https://example.com") == _old_text(content)
+
+
+def test_charset_guessing_only_reads_the_start_of_a_large_page(no_network):
+    # Undeclared binary (a PDF, say): BeautifulSoup used to run chardet over all of it,
+    # which took minutes on multi-MB files and stalled the whole URL batch.
+    content = b"%PDF-1.7\n" + bytes(range(256)) * 8192  # 2 MB
+    seen = []
+    real = url_fetcher.chardet.detect
+    no_network.setattr(url_fetcher.chardet, "detect", lambda b: seen.append(len(b)) or real(b))
+    no_network.setattr(url_fetcher.requests, "get", lambda *a, **k: FakeResponse(content=content))
+
+    text = extract_text_from_url("https://example.com/file.pdf")
+
+    assert isinstance(text, str) and seen and max(seen) <= 64 * 1024

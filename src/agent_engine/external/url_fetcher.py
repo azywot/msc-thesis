@@ -9,8 +9,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Optional
 
+import chardet
 import requests
 from bs4 import BeautifulSoup
+from bs4.dammit import EncodingDetector
 import nltk
 from nltk.tokenize import sent_tokenize
 
@@ -41,6 +43,32 @@ def extract_text_from_url(url: str, use_jina: bool = False, snippet: Optional[st
         return _fetch_with_requests(url)
 
 
+# chardet is pure Python: run over a whole multi-MB download (BeautifulSoup does this for
+# any page that declares no encoding, e.g. every PDF) it took minutes and stalled the batch.
+_CHARSET_SNIFF_BYTES = 64 * 1024
+
+
+def _decode_page(content: bytes) -> str:
+    """Decode page bytes in BeautifulSoup's order (byte order mark, declared encoding,
+    chardet guess, utf-8, windows-1252), with chardet reading only the first 64 KB."""
+    data, bom_encoding = EncodingDetector.strip_byte_order_mark(content)
+    candidates = [
+        bom_encoding,
+        EncodingDetector.find_declared_encoding(data, is_html=True),
+        chardet.detect(data[:_CHARSET_SNIFF_BYTES]).get("encoding"),
+        "utf-8",
+        "windows-1252",
+    ]
+    for encoding in candidates:
+        if not encoding:
+            continue
+        try:
+            return data.decode(encoding)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return data.decode("windows-1252", errors="replace")
+
+
 def _fetch_with_requests(url: str, timeout: int = 10) -> str:
     """Fetch URL content using requests + BeautifulSoup.
     
@@ -59,7 +87,7 @@ def _fetch_with_requests(url: str, timeout: int = 10) -> str:
         response.raise_for_status()
         
         # Parse with BeautifulSoup
-        soup = BeautifulSoup(response.content, 'html.parser')
+        soup = BeautifulSoup(_decode_page(response.content), 'html.parser')
         
         # Remove script and style elements
         for script in soup(["script", "style", "nav", "footer", "header"]):

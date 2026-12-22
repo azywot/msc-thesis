@@ -16,6 +16,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   took 5 to 7 minutes each time, made job 009 about 3x slower than job 004 and filled the
   home quota. Smaller caches behave as before and fold the log back in. Cache contents,
   and so cache hits, are unchanged. The collector also gained `--resume <jsonl>`.
+- **Faster page decoding in the URL fetcher** (`feat/math-code-triage`). Pages are decoded
+  in BeautifulSoup's order (byte order mark, declared encoding, chardet guess, utf-8,
+  windows-1252) before parsing, with chardet reading only the first 64 KB. BeautifulSoup
+  used to run chardet over every undeclared download, which took about 10 s per MB: the
+  14 to 43 MB PDFs in the search collection stalled each URL batch for minutes (6.1 of
+  job 009's 12 h). On 21 real pages from the collection, 18 give identical text; the 3
+  that differ are PDFs, which decode to unreadable text either way.
 - **Code error feedback and answer recovery** (`feat/math-code-triage`). Two opt-in flags,
   both off by default; when off, prompts, outputs and config fingerprints are unchanged.
   `tools.code_error_feedback: true` makes a failed `code_generator` run return the
