@@ -222,3 +222,96 @@ def test_saved_json_is_utf8_not_escaped(tmp_path, cache):
             cache.search_cache_path.replace("search_cache", "url_cache"), encoding="utf-8"
         ).read()
     )
+
+
+# --- large url caches: append-only log --------------------------------------
+
+
+@pytest.fixture
+def big(tmp_path, monkeypatch):
+    """A cache whose url_cache.json counts as large, so saves append to the log."""
+    monkeypatch.setattr(CacheManager, "url_compact_max_bytes", 10)
+    c = CacheManager(cache_dir=str(tmp_path), web_tool_provider="serper", dataset_name="ds")
+    with open(c.url_cache_path, "w", encoding="utf-8") as f:
+        json.dump({"old": "x" * 50}, f)
+    return CacheManager(cache_dir=str(tmp_path), web_tool_provider="serper", dataset_name="ds")
+
+
+def _log_lines(c):
+    with open(c.url_log_path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def test_a_large_url_cache_is_never_rewritten(tmp_path, big):
+    before = open(big.url_cache_path, encoding="utf-8").read()
+    big.url_cache["new"] = "page"
+    big.save_url_cache()
+    big.url_cache["newer"] = "page 2"
+    big.save_caches()
+
+    assert open(big.url_cache_path, encoding="utf-8").read() == before
+    # only the new entries, each once
+    assert _log_lines(big) == [{"k": "new", "v": "page"}, {"k": "newer", "v": "page 2"}]
+    assert _second_manager(tmp_path).url_cache == {
+        "old": "x" * 50, "new": "page", "newer": "page 2"
+    }
+
+
+def test_a_save_with_nothing_new_writes_nothing(big):
+    big.save_url_cache()
+    assert not os.path.exists(big.url_log_path)
+
+
+def test_appenders_see_each_others_entries(tmp_path, big):
+    other = _second_manager(tmp_path)
+    other.url_cache["theirs"] = "other page"
+    other.save_url_cache()
+
+    big.url_cache["ours"] = "our page"
+    big.save_url_cache()
+
+    assert big.url_cache == {"old": "x" * 50, "theirs": "other page", "ours": "our page"}
+    assert {line["k"] for line in _log_lines(big)} == {"theirs", "ours"}
+
+
+def test_a_torn_last_log_line_is_skipped_and_not_glued_to(tmp_path, big):
+    big.url_cache["a"] = "1"
+    big.save_url_cache()
+    with open(big.url_log_path, "a", encoding="utf-8") as f:
+        f.write('{"k": "torn", "v": "unfini')  # a writer died mid-line
+
+    later = _second_manager(tmp_path)
+    assert later.url_cache == {"old": "x" * 50, "a": "1"}
+    later.url_cache["b"] = "2"
+    later.save_url_cache()
+    assert _second_manager(tmp_path).url_cache == {"old": "x" * 50, "a": "1", "b": "2"}
+
+
+def test_a_small_url_cache_folds_the_log_back_in(tmp_path, big, monkeypatch):
+    big.url_cache["new"] = "page"
+    big.save_url_cache()
+    assert os.path.exists(big.url_log_path)
+
+    monkeypatch.setattr(CacheManager, "url_compact_max_bytes", 10**9)
+    small = _second_manager(tmp_path)
+    small.url_cache["more"] = "page 2"
+    small.save_url_cache()
+
+    assert not os.path.exists(small.url_log_path)
+    assert json.loads(open(small.url_cache_path, encoding="utf-8").read()) == {
+        "old": "x" * 50, "new": "page", "more": "page 2"
+    }
+
+
+def test_a_reader_survives_another_process_folding_the_log(tmp_path, big, monkeypatch):
+    big.url_cache["new"] = "page"
+    big.save_url_cache()
+
+    monkeypatch.setattr(CacheManager, "url_compact_max_bytes", 10**9)
+    folder = _second_manager(tmp_path)
+    folder.save_url_cache()  # rewrites url_cache.json and deletes the log
+    monkeypatch.setattr(CacheManager, "url_compact_max_bytes", 10)
+
+    big.url_cache["after"] = "page 3"
+    big.save_url_cache()
+    assert _second_manager(tmp_path).url_cache == {"old": "x" * 50, "new": "page", "after": "page 3"}

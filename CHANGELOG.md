@@ -9,6 +9,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased] — feat/gepa-integration
 
 ### Added
+- **Append-only URL cache for large caches** (`feat/math-code-triage`). A
+  `url_cache.json` of 256 MB or more is no longer rewritten on every save: new pages are
+  appended to `url_cache.log.jsonl` next to it and loading reads both. Before, every URL
+  batch re-read and rewrote the whole file (11.6 GB for the SFT collection cache), which
+  took 5 to 7 minutes each time, made job 009 about 3x slower than job 004 and filled the
+  home quota. Smaller caches behave as before and fold the log back in. Cache contents,
+  and so cache hits, are unchanged. The collector also gained `--resume <jsonl>`.
 - **Code error feedback and answer recovery** (`feat/math-code-triage`). Two opt-in flags,
   both off by default; when off, prompts, outputs and config fingerprints are unchanged.
   `tools.code_error_feedback: true` makes a failed `code_generator` run return the
