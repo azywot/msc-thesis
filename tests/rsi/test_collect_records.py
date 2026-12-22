@@ -254,3 +254,26 @@ def test_resume_appends_only_missing_runs(monkeypatch, tmp_path):
     # q0 is solved; q1 resumes at pass 2; q2 reruns pass 1. Seeds stay seed + pass index.
     assert new == [(2, 1, 10), (1, 2, 11), (2, 2, 11), (1, 3, 12), (2, 3, 12)]
     assert asked == ["q2", "q1", "q2", "q1", "q2"]
+
+
+def test_resume_skips_a_finished_pass(monkeypatch, tmp_path):
+    # Pass 1 is complete in the file, so pass 1 has nothing to run. That must not end the
+    # collection: unsolved questions still get passes 2 and 3.
+    rows = [
+        {"question": f"q{i}", "result": "gold", "data_source": "nq", "extra_info": None}
+        for i in range(2)
+    ]
+    seeds, out = _setup_main(tmp_path, monkeypatch, rows, lambda q: _state(answer="wrong"))
+    out.mkdir()
+    old = out / "collected_old.jsonl"
+    done = [
+        {"question_id": 0, "pass": 1, "correct": True},
+        {"question_id": 1, "pass": 1, "correct": False},
+    ]
+    old.write_text("".join(json.dumps(r) + "\n" for r in done))
+    monkeypatch.setattr("sys.argv", [*__import__("sys").argv, "--resume", str(old)])
+    SCRIPT.main()
+
+    recs = [json.loads(line) for line in old.read_text().splitlines()]
+    assert [(r["question_id"], r["pass"]) for r in recs[len(done):]] == [(1, 2), (1, 3)]
+    assert seeds == [11, 12]

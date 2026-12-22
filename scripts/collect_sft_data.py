@@ -422,8 +422,12 @@ def main():
                 if r["_qid"] not in solved and (r["_qid"], pass_idx + 1) not in done_runs
             ]
             if not remaining:
-                logger.info("All questions solved after pass %d — stopping early.", pass_idx)
-                break
+                if all(r["_qid"] in solved for r in rows):
+                    logger.info("All questions solved after pass %d — stopping early.", pass_idx)
+                    break
+                # Only with --resume: this pass is already in the file.
+                logger.info("Pass %d already complete in the resume file.", pass_idx + 1)
+                continue
 
             logger.info(
                 "=== Pass %d / %d  (%d questions remaining, %d already solved) ===",
