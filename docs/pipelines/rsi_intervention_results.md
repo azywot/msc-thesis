@@ -9,7 +9,7 @@ does not repeat the method.
 
 ## Status
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-23.
 
 | Step | State | Where |
 | --- | --- | --- |
@@ -24,8 +24,11 @@ Last updated: 2026-12-20.
 | Math triage, 8B (code calls, missing answers) | done 2026-12-20; no GPU used | `experiments/results/rsi/triage/2026-12-20_math/` |
 | Math pilot with both fixes (job 007) | done (SLURM 30759879): mechanisms fixed, accuracy +2.4 pass 1 (p=0.11) | `data/training/rsi_phase2/collect_8b_math_recovery/` |
 | Math rescue with both fixes (job 008) | done (SLURM 30761279): gate FAIL, math +2.5 (job 005: +1.9) | `experiments/results/rsi/phase2/rescue_8b_math_recovery/` |
-| Search collection with both fixes (job 009) | submitted (SLURM 30763866) | `data/training/rsi_phase2/collect_8b_search_recovery/` |
-| Search rescue with both fixes (job 010) | ready, not submitted | `experiments/results/rsi/phase2/rescue_8b_search_recovery/` |
+| Search collection with both fixes (job 009) | done (SLURM 30763866, timed out at 12 h; finished by resume 30820046 on A100): accuracy unchanged, 515 vs 518 within 3 tries (p=0.83) | `data/training/rsi_phase2/collect_8b_search_recovery/` |
+| Search rescue with both fixes (job 010) | done (SLURM 30820047, A100, 2 h 22 min): search +13.5 (+9.2 to +17.9) | `experiments/results/rsi/phase2/rescue_8b_search_recovery/`, figures in `report_8b_search_recovery/` |
+| Fixes-on arm C and arm I | done 2026-12-23: arm C 2385 train rows, arm I 2641 (+112 rescued questions); format check passes | `data/training/rsi_phase2/arm_{c,i}_recovery/` |
+| Fixes-on release bundle | done 2026-12-23 | `data/training/rsi_phase2/release_fixes_on/` (README with all numbers) |
+| Training and evaluation, fixes-on arms | not started; needs a go-ahead | |
 
 ## 1. Collection
 
@@ -353,4 +356,28 @@ Reading:
   failures are mostly reasoning errors that one fixed tool call does not repair. The flags
   are worth keeping on for clean data, but they do not make math a rescue domain; search
   (which passed with the 32B reflector) remains the domain that carries arm I.
+
+## Fixes-on training data (jobs 007 to 010)
+
+Built 2026-12-22 and 23 with `tools.code_error_feedback` and `answer_recovery` on in every
+job. The full write-up, with all tables, is the README of the release bundle,
+`data/training/rsi_phase2/release_fixes_on/README.md`; the headline numbers:
+
+- Fixes on vs off, same 900 questions per domain, per question (exact McNemar;
+  `scripts/failure_modes/rsi/compare_collections.py`, output in
+  `experiments/results/rsi/phase2/fixes_uplift/`): math solved within 3 tries 690 to 701
+  (+1.2 points, p=0.32; within 2 tries +2.9, p=0.03), search 518 to 515 (-0.3, p=0.83).
+  Runs ending with no answer: math 98 to 11, search 212 to 61. Empty code results on math:
+  105 of 431 calls to 0 of 526.
+- Reflector recovery, 8B, fixes on: math 41 vs 36 control of 199 (+2.5, -3.7 to +8.8);
+  search 81 vs 29 control of 385 (+13.5, +9.2 to +17.9). With the fixes off the 8B search
+  net was +9.2; the gain comes mostly from a weaker control (29 vs 41 solved).
+- Arm C: 980 questions (490 math, 490 search), 2385 train and 257 val rows. Arm I: plus 112
+  rescued questions (41 math, 71 search; 10 search rescues dropped as fabricated), 2641
+  train rows, same val split.
+
+Infrastructure found on the way: job 009 ran about 3 times slower than job 004 because
+charset detection on large PDFs (6.1 of 12 h) and rewriting the 11.6 GB URL cache after
+every batch (2.6 h) dominated; both are fixed (see CHANGELOG). `collect_sft_data.py
+--resume` was added to finish a timed-out collection.
 
